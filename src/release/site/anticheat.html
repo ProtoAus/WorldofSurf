@@ -1,0 +1,300 @@
+<!doctype html>
+<!-- Public recording and verification overview. Keep detection details private. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#000000">
+<title>World of Surf Anti-Cheat</title>
+<meta name="description" content="How World of Surf records runs, verifies movement and finish times through server-side replay, and handles leaderboard review.">
+<meta property="og:title" content="World of Surf Anti-Cheat">
+<meta property="og:description" content="How World of Surf records runs, verifies movement and finish times through server-side replay, and handles leaderboard review.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://proto.bar/ftesurf/anticheat.html">
+<meta property="og:image" content="https://proto.bar/ftesurf/og-worldofsurf.png">
+<meta property="og:site_name" content="World of Surf">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="World of Surf wordmark on a dark background">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="World of Surf Anti-Cheat">
+<meta name="twitter:description" content="How World of Surf records runs, verifies movement and finish times through server-side replay, and handles leaderboard review.">
+<meta name="twitter:image" content="https://proto.bar/ftesurf/og-worldofsurf.png">
+<meta name="twitter:image:alt" content="World of Surf wordmark on a dark background">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="site.css?v=p1820">
+<style>
+.checks section {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr);
+  gap: clamp(28px, 5vw, 64px); padding: 34px 0;
+}
+.checks section + section, .report { border-top: 1px solid var(--line); }
+.checks .intro { align-items: center; margin: 12px 0; }
+.intro:has(.example[hidden]) { display: block; max-width: 720px; }
+.checks h1 { font-size: clamp(34px, 4.1vw, 48px); line-height: 1.1; }
+.checks h2 { font-size: clamp(22px, 2.2vw, 26px); line-height: 1.25; text-wrap: balance; }
+.checks p { color: #bcbcc2; line-height: 1.55; }
+.checks p + p, .checks h2 + p { margin-top: 12px; }
+.checks .topic {
+  margin-bottom: 12px; color: var(--accent); font: 600 13px var(--mono);
+  letter-spacing: .1em; text-transform: uppercase;
+}
+.checks .lead { margin: 20px 0 14px; color: var(--text); font-size: 21px; line-height: 1.4; text-wrap: balance; }
+.checks figure { margin: 0; }
+.example figcaption, .readings, #scale { display: flex; justify-content: space-between; align-items: center; }
+.example figcaption { font-weight: 600; }
+.example button {
+  cursor: pointer; border: 1px solid var(--accent); border-radius: 22px;
+  background: transparent; color: var(--accent); font: 600 14px var(--sans); padding: 8px 15px;
+}
+.example button:hover { background: var(--accent); color: #000; }
+.example button:focus-visible { outline: 2px solid white; outline-offset: 4px; }
+.overhead {
+  position: relative; margin: 14px 0; color: var(--accent); border-radius: 8px;
+  background: linear-gradient(#85caff11 1px, transparent 1px),
+    linear-gradient(90deg, #85caff11 1px, transparent 1px), #081119;
+  background-size: 32px 32px;
+}
+.overhead span { position: absolute; top: 10px; left: 14px; color: #b5c5d4; font-size: 13px; }
+.overhead svg { display: block; width: 100%; }
+.overhead path { vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
+.readings { color: var(--text-2); font-size: 14px; }
+.readings span:nth-child(2) { text-align: center; }
+.readings span:last-child { text-align: right; }
+.readings b { display: block; color: var(--text); font: 500 clamp(16px, 5vw, 22px)/1.4 var(--mono); }
+@media (max-width: 380px) { .readings { font-size: 12px; } }
+.plot {
+  position: relative; height: 90px; margin: 12px 0 6px; color: var(--accent);
+  background: linear-gradient(var(--line) 1px, transparent 1px) 0 0 / 100% 25%;
+  border-bottom: 1px solid var(--line);
+}
+.plot svg { width: 100%; height: 100%; display: block; }
+.cursor { position: absolute; inset: 0 auto 0 var(--x); width: 1px; background: #fff9; }
+.cursor::before {
+  position: absolute; content: ''; top: var(--y); transform: translate(-50%, -50%);
+  width: 10px; height: 10px; border: 2px solid #061827; border-radius: 50%; background: white;
+}
+/* Keep native range keys and touch. Allow half a thumb beyond either end. */
+.plot input {
+  position: absolute; top: 0; left: -10px; width: calc(100% + 20px); height: 100%; margin: 0;
+  appearance: none; opacity: 0; cursor: ew-resize;
+}
+.plot input::-webkit-slider-thumb { appearance: none; width: 20px; height: 100%; }
+.plot input::-moz-range-thumb { width: 20px; height: 100%; border: none; }
+.plot:focus-within { outline: 2px solid var(--accent); outline-offset: 5px; }
+#scale { font-size: 13px; color: var(--text-2); }
+
+.verified {
+  display: inline-block; vertical-align: .15em; background: var(--accent); color: #041018;
+  font: bold .57em/1.5 var(--mono); text-transform: uppercase; letter-spacing: .06em;
+  border-radius: 2px; padding: 1px 5px;
+}
+.report { padding: 24px 0 30px; font-size: 16px; }
+@media (max-width: 800px) {
+  .nav-in { height: auto; flex-wrap: wrap; gap: 2px 14px; padding-block: 7px 3px; }
+  .brand { margin-right: auto; }
+  .links { order: 1; flex-basis: 100%; gap: 8px; justify-content: space-between; }
+  .checks { max-width: 600px; font-size: 16px; }
+  .checks section { grid-template-columns: 1fr; gap: 22px; padding: 26px 0; }
+  .checks .intro { margin: 0; }
+  .checks .lead { font-size: 19px; margin-top: 14px; }
+}
+</style>
+</head>
+<body>
+
+<!-- sitenav:header page=anticheat base=./ -->
+<header class="nav">
+  <nav class="nav-in" aria-label="Site">
+    <a class="brand" href="./" aria-label="World of Surf home"><span>World of</span><b>Surf</b></a>
+    <div class="links">
+      <a href="./">Overview</a>
+      <a href="board/">Leaderboard</a>
+      <a href="board/#who=">Players</a>
+      <a href="zoning.html">Zoning</a>
+      <a href="anticheat.html" aria-current="page">Anti-Cheat</a>
+      <a href="https://play.proto.bar/tasup/">TAS uploads</a>
+    </div>
+    <a class="pill" href="./#download">Download</a>
+    <a class="pill pill-quiet" href="https://play.proto.bar/admin/">Log in</a>
+  </nav>
+</header>
+<!-- /sitenav -->
+
+<main class="wrap checks">
+  <section class="intro">
+    <div>
+      <p class="topic">Anti-cheat</p>
+      <h1>How we check a run</h1>
+      <p class="lead">The server replays your key presses and turns to see if they produce the same path, speed and finish time.</p>
+      <p>A ranked replay stores your movement inputs and view angles separately from your position and velocity.</p>
+      <p>The server re-simulates the run using those inputs, the same map build, physics settings and timing zones. Then it compares the result with the recording.</p>
+      <p id="example-note" hidden>Watch the turn on <a href="board/#m=surf_utopia">surf_utopia</a>. From 45.60 to 48 seconds, Proto climbs 1,945 units while horizontal speed drops by 24%.</p>
+    </div>
+    <figure class="example" hidden>
+      <figcaption>
+        <span>Proto &middot; surf_utopia</span>
+        <button type="button" id="play">Play 6 seconds</button>
+      </figcaption>
+      <div class="overhead">
+        <span>Path from above</span>
+        <svg viewBox="0 0 500 215" fill="none" aria-hidden="true">
+          <path id="route" stroke="#507589" stroke-width="2"/>
+          <path id="travelled" stroke="currentColor" stroke-width="3"/>
+          <g id="surfer">
+            <circle r="12" fill="currentColor" fill-opacity=".25"/>
+            <circle r="6" fill="white" stroke="#0c3851" stroke-width="2"/>
+          </g>
+        </svg>
+      </div>
+      <div class="readings">
+        <span>Run time <b id="clock"></b></span>
+        <span>Height change <b id="climb"></b></span>
+        <span>Horizontal speed <b id="speed"></b></span>
+      </div>
+      <div class="plot">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="wash" x2="0" y2="1">
+              <stop stop-color="currentColor" stop-opacity=".24"/>
+              <stop offset="1" stop-color="currentColor" stop-opacity=".02"/>
+            </linearGradient>
+          </defs>
+          <path id="area" fill="url(#wash)"/>
+          <path id="height" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>
+        </svg>
+        <span class="cursor" aria-hidden="true"></span>
+        <input type="range" min="0" aria-label="Explore Proto’s run from 45 to 51 seconds" aria-describedby="scale">
+      </div>
+      <div id="scale"><span>45 s</span> Height relative to 45.60 s <span>51 s</span></div>
+    </figure>
+  </section>
+
+  <section class="review">
+    <div>
+      <h2>Could a script pass that check?</h2>
+      <p>Yes. A script can obey the game&rsquo;s physics. A replay alone can&rsquo;t rule out input assistance.</p>
+      <p>We also look for signs of automation in how players turn and strafe. Flagged runs go to the developer for review.</p>
+    </div>
+    <div>
+      <h2>What does <span class="verified">Verified</span> mean?</h2>
+      <p>A run earns the Verified badge by passing the replay check or getting developer approval after review.</p>
+      <p>Runs can appear on the <a href="board/">leaderboard</a> before they have this badge. Community times and imports from Momentum Mod and KSF are listed separately.</p>
+    </div>
+  </section>
+  <p class="report">Suspicious run or security bug? <a href="https://discord.com/channels/471331861839216643/1327302504823787541">Message the developer privately on Discord</a>.</p>
+</main>
+
+<script>
+// An excerpt of the homepage recording, not a live verification result.
+(function () {
+  'use strict';
+  const example = document.querySelector('.example');
+  const plot = example.querySelector('.plot');
+  const slider = plot.querySelector('input');
+  const clock = document.getElementById('clock');
+  const climb = document.getElementById('climb');
+  const speed = document.getElementById('speed');
+  const surfer = document.getElementById('surfer');
+  const travelled = document.getElementById('travelled');
+  const play = document.getElementById('play');
+
+  function draw(run) {
+    // Only show the example with the recording described in the text.
+    if (run.map !== 'surf_utopia' || run.rid !== 62) return;
+    const start = run.t.indexOf(45), end = run.t.indexOf(51);
+    if (start < 0 || end <= start) return;
+    const times = run.t.slice(start, end + 1);
+    const heights = run.z.slice(start, end + 1);
+    const speeds = run.s.slice(start, end + 1);
+    const dip = times.indexOf(45.6), peak = times.indexOf(48);
+    if (heights[peak] - heights[dip] !== 1945 || speeds[dip] !== 3539 || speeds[peak] !== 2685) return;
+
+    // Preserve distances in the overhead view. The height chart uses time instead.
+    const east = run.x.slice(start, end + 1), north = run.y.slice(start, end + 1);
+    const left = Math.min(...east), right = Math.max(...east);
+    const top = Math.max(...north), bottom = Math.min(...north);
+    const scale = Math.min(460 / (right - left), 175 / (top - bottom));
+    const route = times.map((_, i) => {
+      const x = 250 + (east[i] - (left + right) / 2) * scale;
+      const y = 107.5 - (north[i] - (top + bottom) / 2) * scale;
+      return `${x.toFixed(2)},${y.toFixed(2)}`;
+    });
+    document.getElementById('route').setAttribute('d', 'M' + route.join(' '));
+
+    const low = Math.min(...heights), high = Math.max(...heights);
+    const x = i => 100 * (times[i] - 45) / 6;
+    const y = i => 94 - 88 * (heights[i] - low) / (high - low);
+    const path = times.map((_, i) => `${x(i).toFixed(2)},${y(i).toFixed(2)}`).join(' ');
+    document.getElementById('height').setAttribute('d', 'M' + path);
+    document.getElementById('area').setAttribute('d', `M${path} V100 H0 Z`);
+
+    function seek() {
+      const i = slider.valueAsNumber;
+      travelled.setAttribute('d', 'M' + route.slice(0, i + 1).join(' '));
+      surfer.setAttribute('transform', `translate(${route[i]})`);
+      plot.style.setProperty('--x', x(i) + '%');
+      plot.style.setProperty('--y', y(i) + '%');
+      const time = times[i].toFixed(2);
+      const gain = heights[i] - heights[dip];
+      clock.textContent = time + ' s';
+      climb.textContent = gain.toLocaleString('en-US', { signDisplay: 'exceptZero' }) + ' u';
+      speed.textContent = speeds[i].toLocaleString('en-US') + ' u/s';
+      slider.setAttribute('aria-valuetext', `${time} seconds, ${gain} units of height change ` +
+        `since 45.60 seconds, ${speeds[i]} units per second horizontally`);
+    }
+
+    // Playback and manual scrubbing use the same sample in both views.
+    const last = times.length - 1;
+    let frame = null, resumeAt = 0;
+    function pause() {
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = null;
+      resumeAt = slider.valueAsNumber === last ? 0 : slider.valueAsNumber;
+      play.textContent = resumeAt ? 'Resume' : 'Play 6 seconds';
+    }
+    play.addEventListener('click', () => {
+      if (frame !== null) { pause(); return; }
+      const began = performance.now();
+      play.textContent = 'Pause';
+      function tick(now) {
+        const elapsed = Math.max(0, now - began);
+        const i = Math.min(last, resumeAt + Math.round(last * elapsed / 6000));
+        if (i !== slider.valueAsNumber) { slider.value = i; seek(); }
+        if (i < last) frame = requestAnimationFrame(tick);
+        else pause();
+      }
+      tick(began);
+    });
+    slider.max = last;
+    slider.value = peak;
+    slider.addEventListener('input', () => { pause(); seek(); });
+    seek();
+    document.getElementById('example-note').hidden = false;
+    example.hidden = false;
+  }
+
+  if (window.fetch) {
+    fetch('hero-run.json', { credentials: 'omit' })
+      .then(response => response.ok ? response.json() : null)
+      .then(run => { if (run) draw(run); })
+      .catch(() => { /* The page still explains verification without the recording. */ });
+  }
+})();
+</script>
+
+<footer>
+  <div class="wrap">
+    <!-- sitenav:footer base=./ -->
+    <div class="fnav"><a href="./">Overview</a><a href="board/">Leaderboard</a><a href="board/#who=">Players</a><a href="zoning.html">Zoning</a><a href="anticheat.html">Anti-Cheat</a><a href="https://play.proto.bar/tasup/">TAS uploads</a><a href="./#download">Download</a><a href="https://github.com/ProtoAus/WorldofSurf">Source</a><a href="codesigning.html">Code signing policy</a></div>
+    <!-- /sitenav -->
+    <p>World of Surf is GPLv2 or later &middot; <a href="LICENSE.txt">Licence</a> &middot;
+      Built on FTEQW &middot; <a href="https://github.com/ProtoAus/ftequakers">Engine source</a>.
+      Valve's games and Momentum Mod are not included; the game reads them from your own Steam installs.</p>
+  </div>
+</footer>
+
+</body>
+</html>

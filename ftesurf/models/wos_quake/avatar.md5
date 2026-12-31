@@ -1,0 +1,7 @@
+EXTERNALANIM
+model progs/wos_quake/player.md5mesh
+dropbone Gun
+dropbone Axe
+dropbone small_flame
+dropbone big_flame
+frames progs/wos_quake/player.md5anim

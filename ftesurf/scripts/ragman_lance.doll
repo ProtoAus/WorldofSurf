@@ -1,0 +1,12 @@
+// P2464: a held lance thrown clear in a crash (cl_carry.qc RM_LooseThrow).
+// One body on the robot rig's Hand_R: bone X runs along the shaft from the
+// grip, -9 to 146 as Stick_Draw draws it. Pitch 90 turns the capsule's Z
+// onto X; the caps add the radius at both ends.
+refpose skin
+updatebody default
+animate 0
+shape capsule
+body stick Hand_R
+dimensions 2.2 2.2 150.6
+offset 68.5 0 0 90 0 0
+mass 3

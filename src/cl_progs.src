@@ -1,0 +1,424 @@
+../ftesurf/csprogs.dat
+
+defs/cl_defs.qc
+shared/sh_defs.qc
+shared/sh_hitpose_fit.qc    // P2540: tools/hitpose_fit.py's table
+shared/sh_hitpose.qc        // P2540: the hit pose, shared with cl_hitbox.qc and sv_stick.qc
+shared/sh_streamfile.qc
+shared/sh_trk.qc            // P1378: tracktrain paths, shared with sv_entities.qc
+shared/sh_spin.qc           // P1387: Patch 860 motion, shared with sv_entities.qc
+shared/sh_vsvel.qc          // P1205: VScript velocity grammar, shared with sv_entities.qc
+shared/sh_softbarrier.qc    // P2305: trigger_softbarrier, shared with sv_entities.qc
+shared/sh_time.qc
+shared/sh_chatcmd.qc        // P1295: chat warp commands as typed
+shared/sh_chatroom.qc       // public room location prefix for cl_friends.qc
+shared/sh_mapauthor.qc
+shared/sh_viewmodel.qc
+shared/sh_boardstyle.qc
+shared/sh_font.qc
+shared/sh_nativeui.qc
+shared/sh_json.qc
+shared/sh_zones.qc
+shared/sh_zonefile.qc
+shared/sh_mapsettings.qc
+shared/sh_portal.qc
+shared/sh_rocket.qc         // the rocket launcher's Quake numbers, shared with sv_rocket.qc
+shared/sh_strafe.qc
+// Patch 378: sampled-motion interpolation, one speller for cl_watch.qc and the
+// body stream.  Pure functions; anywhere before cl_watch.qc would do.
+shared/sh_interp.qc
+client/cl_scene.qc            // P1345: visual-only native overview predicate, before producers.
+client/cl_lump.qc             // P2720: entity text walks, before every reader
+
+// BUILD 24.  The same file menu.dat compiles, not a copy -- the replay chrome
+// and the +showscores board want the list views, the sliders and the hit
+// testing the map browser already runs on.  Its one #ifdef MENU block stays
+// menu-only (cl_defs.qc already declares the IE_* constants); see the note
+// beside the printf define at the top of it.  Here rather than lower down
+// because cl_hud.qc and everything after it may draw with it.
+sui_sys.qc
+shared/sh_ui.qc
+shared/sh_uikit.qc          // P1896: the UI kit (shared controls; tools/uikit.md)
+shared/sh_pad.qc            // P2689: controller button names
+shared/sh_unlock.qc         // P2287: the item-unlocked card (cl_unlock.qc, m_unlock.qc)
+// Patch 467: the feedback renderer, the same file menu.dat compiles.  Engine
+// builtins only; client/cl_milk.qc (the sky) is its owner here.
+milk_sys.qc
+
+// P1437: coherent save events before every event consumer, including the board.
+client/cl_battledefs.qc     // P2467: Battle Surf state for cl_body/cl_stride/cl_spectate/cl_scores
+client/cl_saveevent.qc
+client/cl_board.qc
+client/cl_keys.qc
+// AFTER cl_keys.qc and BEFORE cl_hud.qc.  Build 30.  The HUD keeps reporting the
+// BODY while the camera is off flying, so it reads rec_gh_on and rec_gh_bodyorg --
+// and a QC global has to exist before the file that reads it, which is the same
+// ordering constraint the two declaration blocks at the top of cl_keys.qc are
+// there for.
+client/cl_ghost.qc
+client/cl_decals.qc
+// AFTER cl_decals.qc only by convention -- the two are independent walks of the
+// same entity lump and neither reads the other.  Before cl_main.qc, which calls
+// Sprite_LoadFromWorld from CSQC_WorldLoaded and Sprite_Draw from UpdateView.
+client/cl_tplskip.qc         // P1425: template members the server takes out; before the lump walkers
+client/cl_sprites.qc
+// P1252: env_laser, appended to cl_sprites.qc's beam table; that file holds the two prototypes.
+client/cl_lasers.qc
+client/cl_fx.qc             // P1430: arcs (point_tesla, env_beam with no end); before cl_body.qc
+client/cl_bolts.qc          // P3050: where arcs strike, and which way thrown pieces fly; after cl_fx.qc, whose sources it reads
+client/cl_blast.qc          // P3050: how an explosion looks; before cl_explode.qc
+client/cl_explode.qc        // P1435: env_explosion; prototypes in cl_sprites.qc
+client/cl_shoal.qc          // P3050: how fish swim; before cl_fish.qc
+client/cl_fish.qc           // P1436: func_fish_pool; prototype in cl_sprites.qc
+client/cl_wtext.qc          // P1438: point_worldtext; prototypes in cl_sprites.qc
+client/cl_overlay.qc        // P1439: env_screenoverlay; before cl_main.qc (Ov_Draw)
+client/cl_shooter.qc        // P1439: env_shooter; prototypes in cl_sprites.qc
+// Source fog (env_fog_controller / sky_camera): a third independent walk of the
+// same lump, reading nothing from the other two.  It has to sit BEFORE
+// cl_gfx.qc, which greys the "Map fog" row out using vbsp_fog_count, and before
+// cl_main.qc, which calls Fog_LoadFromWorld from CSQC_WorldLoaded and Fog_Frame
+// from CSQC_UpdateView.  It needs nothing from anyone, so this is early enough.
+client/cl_fog.qc
+// Build 49.  A FOURTH independent walk of the same entity lump -- the decals,
+// the sprites and the fog are the other three, and no one of the four reads
+// another.  It has to sit BEFORE cl_gfx.qc, which greys the "Map particles"
+// row out using em_seen, and before cl_main.qc, which calls Emit_RegisterCvars
+// from CSQC_Init, Emit_LoadFromWorld from CSQC_WorldLoaded and Emit_Frame from
+// CSQC_UpdateView.  Like cl_fog.qc it needs nothing from anyone, so beside its
+// three siblings is early enough.
+// Patch 643: the frame table of Source's fire atlas, written by tools/flamesheet.py.
+client/cl_flamesheet.qc
+client/cl_smokesheet.qc
+client/cl_emit.qc
+client/cl_precip.qc         // P3050: where rain and snow appear; after cl_emit.qc, whose boxes it reads
+// P1278: ramp wear overlay; before cl_main.qc, which calls RampWear_Init and RampWear_Frame.
+client/cl_rampwear.qc
+// P1286: the snow event's falling snow; before cl_main.qc, which calls Snow_Init and Snow_Frame.
+client/cl_snow.qc
+// The Christmas date gate, prop names and snow footsteps.
+shared/sh_xmasseason.qc     // P3039: the date rule, shared with the menu
+client/cl_winter.qc
+// Build 66.  A FIFTH independent walk of the same entity lump -- the decals,
+// sprites, fog and emitters are the other four, and no one of the five reads
+// another.  env_soundscape: the entity Source maps actually use for ambience,
+// and the reason a Momentum map currently sounds identical in every room.
+//
+// It needs nothing from anyone (getentitytoken, fopen, sound/soundupdate and
+// traceline are all engine builtins), so beside its four siblings is early
+// enough.  It must sit BEFORE cl_main.qc, which calls Snds_RegisterCvars from
+// CSQC_Init, Snds_LoadFromWorld from CSQC_WorldLoaded, Snds_Frame from
+// CSQC_UpdateView and Snds_ConsoleCommand from CSQC_ConsoleCommand.
+client/cl_soundscape.qc
+// Patch 335, Phase 1 of playing on the client.  A SIXTH independent walk of
+// the entity lump: the client-side mirror of the stateless Source triggers
+// (teleport, push, setspeed), fired from inside client prediction through the
+// CSQC_PredictPlayerMove hook so a booster or a stage reset no longer costs a
+// round trip.  It needs nothing from anyone (getentitytoken, tracebox and the
+// predmove_* globals are all engine-provided), so beside its five siblings is
+// early enough, and it must sit BEFORE cl_main.qc, which calls
+// Trig_RegisterCvars from CSQC_Init, Trig_LoadForMap from CSQC_WorldLoaded,
+// Trig_Frame from CSQC_UpdateView and Trig_ConsoleCommand from
+// CSQC_ConsoleCommand.
+// P924: metadata helper is called by the trigger loader and pre-move carrier mirror.
+client/cl_conveyor.qc
+client/cl_triggers.qc
+client/cl_maptier.qc
+client/cl_hud.qc
+// Patch 610: the panel, axis and strip the trainer and the run graphs share.
+// After cl_hud.qc (HUD_Text*) and before both; it prototypes cl_lines.qc's strip.
+client/cl_plot.qc
+// Patch 462: the strafe trainer.  AFTER cl_hud.qc for HUD_Text/HUD_TextR,
+// HUD_Size, HUD_Rect, HUD_QualityColor/HUD_GainColor and ui_cv_scale, and after
+// cl_keys.qc for rec_wt_on.  Its maths is sh_strafe.qc's and its yaw wrap is
+// sh_interp.qc's Interp_Arc, both of which are above sui_sys.qc already.
+//
+// It must sit BEFORE cl_hudedit.qc, which lists it as a draggable element, and
+// before cl_main.qc, which calls Trn_RegisterCvars from CSQC_Init, Trn_Draw from
+// the 2D stack and Trn_InputFrame from CSQC_Input_Frame.  Nothing below this
+// line is needed by it, so immediately after cl_hud.qc satisfies everything --
+// the same slot cl_netmon.qc documents for the same reason.
+client/cl_trainer.qc
+// AFTER cl_hud.qc, which owns HUD_Text/HUD_TextR, ui_cv_scale and ui_font_ui.
+// Patch 270: the lobby network monitor -- the on-screen replacement for
+// counting `cl_shownet 3` lines by eye.  It needs nothing from anything below.
+client/cl_netmon.qc
+// Build 65: the Boarding window.  AFTER cl_hud.qc for HUD_Text*, HUD_Size,
+// HUD_Rect, HUD_EnergyRef, Board_Alpha's callers and the font globals, and AFTER
+// cl_board.qc (line 20) for board_* / leave_* / seg_live_*.  It must also sit
+// BEFORE cl_hudedit.qc, which lists it as a draggable element, and before
+// cl_main.qc, which calls Boarding_RegisterCvars from CSQC_Init and
+// Boarding_Draw from the HUD stack.  Beside cl_netmon.qc satisfies all four and
+// is the same slot that file documents for the same reason.
+client/cl_boarding.qc
+// P2216: GHEY and the crash screen. After cl_rampwear.qc (rw_*) and cl_keys.qc (rec_wt_on, spc_*);
+// cl_board.qc and cl_hud.qc call it through prototypes, cl_main.qc drives it.
+client/cl_ragman.qc
+client/cl_quakeplayer.qc
+client/cl_house.qc          // P2415: one-piece Beta House crash, local and remote
+client/cl_ride.qc            // P2405: ramp contacts and idle gestures
+client/cl_stride.qc          // P2383: planted stance and contact-driven arm poses
+client/cl_joke.qc
+client/cl_timer.qc
+client/cl_saveloc.qc
+// P920: Timer/Font/Spec helpers first; resume input hooks are in cl_main below.
+// After cl_saveloc.qc: the offer is drawn with KeyMenu_Row.
+client/cl_resume.qc
+// Patch 874: before cl_gfx.qc, whose Sun/Ropes rows read sun_have and ropes_n.
+client/cl_lighttext.qc      // P3049: a map's light as text; before cl_sun.qc
+client/cl_sun.qc
+// P1832: wraps Tint_Delta; main loads lighting references after Tint_Load.
+client/cl_lightingorigin.qc
+client/cl_ropes.qc
+client/cl_monitor.qc         // P2560: func_monitor screens; cl_main.qc loads and draws them
+client/cl_gfx.qc
+// Patch 372: the vote box.  After cl_gfx.qc (Gfx_Row, Gfx_Field) and cl_hud.qc
+// (HUD_SK, the map clock); cl_hudedit.qc and cl_main.qc call into it.
+client/cl_vote.qc
+client/cl_mapmenu.qc       // P2638: !maps' menu; after cl_vote.qc (the box's place, the digit tracking)
+// P1598: the movement mode picker. After cl_gfx.qc (Gfx_Chip, Gfx_Close) and cl_hud.qc (the cursor register).
+client/cl_gamemode.qc
+// P1559: durable, attempt-bound local VIEW association for delayed completion.
+client/cl_historyview.qc
+client/cl_replay.qc
+client/cl_zones.qc
+// Inferred ramp contact.  After sh_interp.qc (Interp_Fit); before cl_lines.qc,
+// which reads its INF_* codes, and cl_watch.qc, whose two scanners drive it.
+client/cl_infer.qc
+// Patch 432: the run lines.  Before cl_watch.qc (the replay is slot 0) and
+// cl_mouse.qc (the trail's anti-aliased segment).
+client/cl_lines.qc
+// AFTER cl_zones.qc: the path is drawn with Zone_Line, and before cl_main.qc,
+// which calls into it from CSQC_UpdateView and CSQC_InputEvent.
+// Original KSF CSS/66t binary normalization into Watch's imported buffer.
+// Imported KSF map links must precede the raw and normalized loaders.
+client/cl_mapports.qc
+client/cl_ksf.qc
+client/cl_watch.qc
+client/cl_vidrec.qc         // P1747: the replay's half of a video recording (Watch_Seek); before cl_main.qc
+// Patch 475: the live run line, slots 9 and 10.  AFTER cl_lines.qc (it feeds
+// Line_Point) and AFTER cl_watch.qc, whose Watch_WishOf it uses to build the
+// same aux vector the replay's own scan builds -- one speller for the wish
+// direction, so the live line and a replay of it grade air control identically.
+// Before cl_main.qc, which calls it from CSQC_Init and four points of
+// CSQC_UpdateView.
+client/cl_trail.qc
+// Patch 477: rewind.  AFTER cl_trail.qc (its cursor and slots) and the save-lock
+// client (SaveLoc_Cmd and the hold latches); before cl_main.qc, which drives it.
+client/cl_rewind.qc
+// Loaded visual prefix -> authoritative held save; no movement/evidence writes.
+client/cl_savelead.qc
+// BEFORE cl_scores.qc, which is the only thing that will read it -- the ONLINE
+// half of the leaderboard: one GET against surfd's /api/board, parsed and kept.
+//
+// It needs sh_json.qc for the parser and sh_time.qc for Time_TickString, both
+// of which are at the top of this file already, and NOTHING ELSE -- it draws
+// nothing and touches no HUD state.  That is why it can sit this early, and it
+// is also the point: the request path is testable from a config
+// (`board_fetch`, `board_status`) before a single tab consumes it, so a change
+// to the tabs cannot break the network path by accident.
+//
+// It declares CSQC's one and only URI_Get_Callback.  The engine finds that by
+// NAME (pr_bgcmd.c:6003) and there can be exactly one per VM, so anything else
+// in csprogs that ever wants uri_get has to branch inside it rather than
+// declare its own -- the same constraint m_lobby.qc documents for the menu.
+client/cl_online.qc
+// AFTER cl_online.qc, and that is the whole reason it is its own file: it
+// takes request ids from Online_NextReq and is branched to from that file's
+// URI_Get_Callback, so it cannot live in cl_zones.qc (line 103, far above).
+// cl_zones.qc forward-declares the one function it calls back into.
+client/cl_zonedl.qc
+// P1590: groups; after cl_online.qc (Online_NextReq, its callback), before cl_scores.qc.
+client/cl_groups.qc
+// Patch 640: Steam pictures.  After cl_online.qc (Online_NextReq, and its
+// URI_Get_Callback branches here); before cl_players.qc, cl_scores.qc and
+// cl_linegraph.qc, which draw them.
+client/cl_steampic.qc
+// Patch 340, player customization.  Three files, one direction of dependency:
+// cl_chat (the CSQC_Parse_Print hook, the ring, the silence list) needs nothing
+// but sh_font; cl_avatar (the `hud_player` customizer, the palette mirror,
+// UIC_AVATAR) needs cl_hud's cursor register and the panel flags; cl_players
+// (the room list) needs the palette from cl_avatar and the silence list and
+// colour rule from cl_chat -- and cl_scores calls INTO it (Players_Panel runs
+// inside the board's sui bracket, because a second bracket in a frame draws
+// dead buttons), so all three sit before cl_scores.qc and after everything
+// they read.
+client/cl_chat.qc
+// Patch 663: a player's breakdown and the player search. After cl_online.qc
+// (its request ids), cl_steampic.qc and cl_chat.qc (Chat_Fit); before the two
+// panels that show it, cl_avatar.qc and cl_scores.qc.
+client/cl_profile.qc
+client/cl_friends.qc
+// Install-local menu snapshot adapter, after the friend cache it reads.
+client/cl_menu_friends.qc
+// Patch 856: the Story medal toast; HUD_Text from cl_hud.qc, drawn by cl_main.qc.
+client/cl_story.qc
+// Patch 772: the trail line, fed by cl_avatar.qc and cl_body.qc; paint reads cl_avatar.qc's colours.
+client/cl_ptrail.qc
+shared/sh_inventory.qc      // Uses sh_unlock's item icons; Inv_Panel hosts it.
+client/cl_inventory.qc
+client/cl_avatar.qc
+client/cl_paint.qc
+client/cl_runpaint.qc        // replay sample reader above + the local paint brush
+// Patch 383: lobby bodies from the pose stream (CSQC_Ent_Update/Remove).  After
+// cl_avatar.qc (Av_ColourModRGB, Av_PaletteRGB) and cl_netmon.qc (getdeltacount);
+// before cl_players.qc, cl_scores.qc and cl_main.qc, which call Body_*.
+// Embedded material must precede Body_Predraw's viewer-local proximity fade.
+client/cl_playerfade.qc
+client/cl_trk.qc              // P1378: before cl_body.qc, whose CSQC_Ent_Update reads its wire
+client/cl_spin.qc             // P1387: after cl_trk.qc (Trk_Ride, Trk_Relink), before cl_body.qc
+client/cl_body.qc
+client/cl_quakecrash.qc     // remote crash event, uses the visible body pose when available
+client/cl_quakepile.qc      // owns persisted crash poses and blood handles
+client/cl_reflex.qc         // active robot crash contacts and protective reaching
+client/cl_srcdoll.qc        // P2309: prop_ragdoll dolls from the .phy; after cl_lightingorigin.qc (LO_Delta)
+client/cl_playerlabels.qc
+client/cl_players.qc
+// Patch 385: spectate.  After cl_players.qc (PL_MAXSLOT), cl_body.qc, cl_ghost.qc
+// and cl_hud.qc; before cl_scores.qc (the room-list click calls Spec_Request)
+// and cl_main.qc.  What the earlier files read (spc_*) is declared in cl_keys.qc.
+client/cl_spectate.qc
+client/cl_ballplayer.qc     // P2705: the tutorial ball; after cl_body/cl_rewind/cl_spectate, whose state it reads
+// AFTER cl_watch.qc, because clicking a row hands the file straight to
+// Watch_Open, and after cl_timer.qc because every time on it is formatted at
+// Timer_Tick's rate.  Stage 2 of build 24.
+client/cl_scores.qc
+client/cl_archive_stream.qc
+client/cl_scores_native.qc
+// P1559: owner-only automatic acquisition over the existing archive transport.
+client/cl_history.qc
+client/cl_raceghost.qc
+// Patch 779: the Comparison window.  After cl_raceghost.qc (its line choice and
+// clock) and cl_timer.qc; cl_board.qc and cl_timer.qc prototype its two hooks.
+client/cl_compare.qc
+client/cl_portal.qc
+client/cl_portalgun.qc
+// Patch 810: Source's PlayerProximity fade.  After cl_hud.qc (HUD_Feet); cl_main.qc calls it.
+client/cl_proximity.qc
+// AFTER cl_scores.qc, which owns Scores_LastOf -- the rank scan parses the same
+// <ticks>_<tag> filenames the leaderboard does and there is no second copy of
+// that parser.  Also after cl_timer.qc, whose ui_sp_* rows ARE the card's split
+// table and whose Timer_SplitsClass draws the same marks in both places, and
+// after cl_hud.qc for HUD_Text and the rect registry.  Build 48.
+client/cl_results.qc
+// AFTER cl_results.qc and cl_scores.qc, and before cl_hudedit.qc.  Build 57,
+// Stage T: the lobby time store -- the client half of "a lobby saves your times
+// on your own PC", because a lobby server keeps nothing and could not write to
+// this disk if it wanted to.
+//
+// It needs Scores_LastOf from cl_scores.qc (the <ticks>_<tag> filename parse is
+// the leaderboard's and there is no second copy of it), Results_LegName from
+// cl_results.qc so a print names the leg the card names, and Timer_Tick from
+// cl_timer.qc to format a time.  cl_results.qc in turn asks it for the lobby best
+// a finish was measured against -- the server zeroes TIMERPBWAS in a lobby -- so
+// that ONE function is forward-declared there, the same arrangement sv_zones.qc
+// has with the timer's SV_TimerChatLeg.  Nothing below this line is needed by it.
+client/cl_lobbytime.qc
+// Patch 361: the completion banner.  After cl_lobbytime.qc (LT_BestOnLegC) and
+// cl_results.qc (Results_KeyRank / Results_Rank, and the toast it replaces).
+client/cl_banner.qc
+// Patch 615: the `link` command and the connect proof.  Needs nothing here;
+// before cl_main.qc, which registers it, feeds it commands and ticks it.
+client/cl_account.qc
+// Patch 390: the mouse pad.  After cl_watch.qc and cl_spectate.qc (rec_wt_*,
+// spc_tang) and cl_hud.qc (HUD_KeysGeom); before cl_hudedit.qc and cl_main.qc.
+client/cl_mouse.qc
+// LAST BEFORE cl_main.qc. The layout editor is modal above playback, and
+// refuses the leaderboard or results card. It needs ui_rs_cursor
+// (cl_results.qc); it also consumes
+// the rect registry, which has to live in cl_hud.qc because every drawer calls
+// into it.  After all of them is the only position that satisfies both, and it
+// needs nothing from cl_main.qc.
+//
+// BUILD 48 took rec_sb_open OUT of that list -- it is declared in cl_hud.qc now,
+// because cl_watch.qc compiles before cl_scores.qc and could not otherwise test
+// it before releasing the cursor.  See the block beside ui_he_open there.
+client/cl_hudedit.qc
+// Patch 762: the key panel. After cl_hudedit.qc (HUD_EditClose) and cl_gfx.qc (Gfx_Field).
+client/cl_keycfg.qc
+// LAST, after cl_hudedit.qc.  Build 54: the trigger/entity inspector.
+//
+// It needs Sprite_ParseVec from cl_sprites.qc, Zone_Line/Zone_Face from
+// cl_zones.qc to draw a volume, and HUD_Text from cl_hud.qc -- but the binding
+// constraint is the CURSOR.  Releasing it means testing every other owner, and
+// the last of those to be declared is ui_he_open's neighbour in cl_hudedit.qc.
+// Its own flag, ui_ev_cursor, is declared in cl_entview.qc itself: nothing that
+// compiles earlier reads it (cl_hudedit.qc does not test it -- the claim
+// register in cl_hud.qc absorbs the overlap), and its two readers, this file and
+// cl_main.qc, both follow.  Move it up only if an earlier file ever needs it.
+client/cl_entview.qc
+// Patch 669: the zone editor.  After cl_zones.qc (the table's renderer and its
+// loader), cl_hud.qc (the cursor register) and sui; before cl_main.qc, which calls it.
+client/cl_zoneedit.qc
+client/cl_zoneedit_extra.qc
+client/cl_zonepublish.qc
+client/cl_linegraph.qc
+// Patch 467: the visualizer sky.  Needs milk_sys.qc (above, beside sui_sys.qc)
+// and the pmove_* globals; cl_main.qc calls MilkSky_Init/_WorldLoaded/_Frame,
+// so it only has to precede that file.  Placed after cl_entview.qc so that
+// file stays "last before cl_main" in every sense its comment relies on.
+// Patch 871: the HUD layers' cache; before cl_milk.qc (its restart hook) and cl_main.qc.
+client/cl_hudcache.qc
+client/cl_milk.qc
+// Patch 753: before cl_main.qc, which calls it
+client/cl_warpop.qc
+// Patch 811: lobby saves kept in this install and sent up from it; after cl_lobbytime.qc
+// (LT_StatsAreMine), before cl_share.qc (CSQC_Parse_Event) and cl_main.qc.
+client/cl_savesync.qc
+client/cl_mapmsg.qc
+// Patch 777: sharing paint and saves; reads cl_paint.qc, cl_body.qc (Body_Find) and the
+// HUD's KeyMenu_Row; cl_paint.qc calls Share_OnPaint through a prototype.
+client/cl_share.qc
+// Local Foley reads the body/owner and camera-mode helpers declared above.
+shared/sh_gameaudio.qc
+client/cl_gameaudio.qc
+client/cl_surfsfx.qc
+// Foley's lazy, bounded Source material/sound-property cache uses GA_Exists.
+client/cl_gamaterial.qc
+client/cl_motionaudio.qc
+client/cl_knife_catalog.qc
+client/cl_knife_catalog_data.qc
+client/cl_viewmodel.qc
+client/cl_contactfx.qc        // P2416: mounted surface effects, after GM and before WP/RM
+client/cl_weaponwalk.qc     // P3051: how the weapon in the hands moves while walking; before cl_weapon.qc
+client/cl_weapon.qc
+client/cl_portalfx.qc
+client/cl_carry.qc           // P2412: third-person props and animation, after WP/PG
+client/cl_paintkit.qc
+client/cl_paintkit_data.qc
+client/cl_weaponui.qc
+// TAS panel reuses the workshop slider and precedes cl_main's draw/input hooks.
+client/cl_tasui.qc
+client/cl_tastimeline.qc
+// P1449: tas optimize's candidates in the world; cl_share (event) and cl_main (draw) follow.
+client/cl_tasoptviz.qc
+client/cl_jargon.qc         // P1449: Jargon's route preview and editor; before cl_tasoptui.qc (the panel)
+client/cl_tasoptui.qc       // P1449: the Optimizer tab; cl_share (event) and cl_tasui (tab) declare what they call
+// Sections reuse the timeline's body binding and single-owner name editor.
+client/cl_tascontacts.qc
+client/cl_tassections.qc
+// Shared transport policy must precede both TAS directory callers.
+shared/sh_tasdirectory.qc
+client/cl_tasshare.qc
+client/cl_tasupload.qc       // P1696: after cl_jargon.qc (its header reader) and cl_tasshare.qc (the terms check)
+// Patch 1195: prederror reports; cl_triggers/cl_chat/cl_warpop call it through prototypes.
+client/cl_prederr.qc
+client/cl_crash.qc          // P1418: after cl_prederr.qc (PE_Local, PE_BoxUp)
+// P1391: the report panel. After cl_keycfg.qc (KC_Button, KC_TextW) and cl_prederr.qc (PE_Local).
+client/cl_report.qc
+// Tournament consumes the UI/account helpers above; main owns its lifecycle hooks.
+client/cl_tournament.qc
+client/cl_tourfx.qc         // the tournament's cards, results board and race strip; Tour_Hud prototypes it
+client/cl_gallery.qc        // P1900: hud_gallery, every button/chip/tab drawn by its own code
+// P2287: Christmas mode; after the zones, bodies and Quake files it reads, before cl_main.qc (calls it).
+client/cl_xmas.qc
+client/cl_rocket.qc         // the rocket launcher; after cl_warpop/cl_triggers/cl_decals/cl_prederr/cl_weapon (what it reads), before cl_assetnote and cl_main
+client/cl_assetnote.qc      // P2282: after cl_scores/cl_weapon/cl_body/cl_gfx (what it reads), before cl_main (draw)
+client/cl_unlock.qc         // P2287: after everything it reads (Inv_*, UI_Cursor*, Spec_Active), before cl_main (hooks)
+client/cl_bomb.qc           // P2486: Bomb Surf's bomb and HUD; before cl_battle.qc, which calls it
+client/cl_battle.qc         // P2467: Battle Surf HUD, board, balls, dizzy bodies; after cl_tourfx/cl_players/cl_scores, before cl_main
+client/cl_hitbox.qc         // P2495: hitboxes (hitboxes / hud_hitboxes); after cl_battle (Battle_BallPos), before cl_main
+client/cl_describe.qc      // P2302: console descriptions of the client cvars and commands (CSQC_Init calls it)
+client/cl_stagewheel.qc
+client/cl_pad.qc             // P2691: after cl_battle (Battle_Disc2D), cl_watch, cl_spectate and cl_keycfg; before cl_main hooks
+client/cl_tricks.qc         // P2600: after cl_gfx (chips) and cl_spectate; before cl_main hooks
+client/cl_main.qc

@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>World of Surf admin</title>
+{% include "_admin_style.html" %}
+</head>
+<body>
+<header>
+  <!-- sitenav:admin page=fleet nav=0 -->
+  <a class="brand" href="/admin/" aria-label="World of Surf admin">{% include "_admin_brand.html" %}<span class="tag">Admin</span></a>
+  <!-- /sitenav -->
+  {% if have_runs or have_bans %}
+  <!-- sitenav:admin page=fleet brand=0 -->
+  <nav class="nav" aria-label="Admin"><a href="/admin/" aria-current="page">Fleet</a><a href="/admin/maps">Maps</a><a href="/admin/runs">Runs</a><a href="/admin/review">Review <span class="pill warn" id="navreview" hidden></span></a><a href="/admin/top10">Top 10</a><a href="/admin/board">Board</a><a href="/admin/accounts">Accounts</a><a href="/admin/reports">Reports</a><a class="site-link" href="https://proto.bar/worldofsurf/">Site &#8599;</a></nav>
+  <!-- /sitenav -->
+  {% endif %}
+  <span class="muted" id="clock">&mdash;</span>
+  <span class="spacer"></span>
+  <form method="post" action="/admin/logout" style="margin:0">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit">Sign out</button>
+  </form>
+</header>
+
+<main>
+  {% if have_story %}<p><a class="button" href="/admin/story">Edit Story &amp; Events →</a></p>{% endif %}
+  {% if not have_rcon %}
+  <div class="card" style="margin-bottom:1rem;border-color:rgba(240,210,90,.45);background:#1a170c">
+    <strong>Game-server controls are unavailable.</strong>
+    <p class="note">SURFD_RCON_PASSWORD is not set in surfd.env, so this panel can
+    show systemd state and the directory table but cannot reach the servers
+    themselves. See the README.</p>
+  </div>
+  {% endif %}
+
+  <div id="disk"></div>
+  <div class="grid" id="lobbies"></div>
+
+  <div class="card" style="margin-top:1rem">
+    <h2>Directory <span class="muted" style="font-weight:400">&mdash; what players see</span></h2>
+    <p class="note">Rows come from surfd's own <code>lobbies</code> table. A lobby
+      that answers rcon but is missing here has a heartbeat problem, not a server
+      problem &mdash; that split is the thing worth watching.</p>
+    <table id="directory"><thead><tr>
+      <th>node</th><th>name</th><th>map</th><th>players</th>
+      <th>address</th><th>last beat</th>
+    </tr></thead><tbody></tbody></table>
+    <div class="row" style="margin-top:.8rem">
+      <button class="danger" id="flush">Flush directory table</button>
+      <span class="note" style="align-self:center">
+        Stage 10 port renumber: stopall &rarr; flush &rarr; edit &rarr; runall.</span>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:1rem">
+    <h2>Logs</h2>
+    <div class="tabs" id="logtabs"></div>
+    <pre id="logbody">Pick a log.</pre>
+  </div>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const CSRF  = {{ csrf | tojson }};
+const TIERS = {{ tiers | tojson }};
+let currentLog = "surfd";
+
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => (
+    {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function toast(msg, ok) {
+  const box = document.getElementById("toast");
+  const el = document.createElement("div");
+  el.className = ok ? "ok" : "bad";
+  el.textContent = msg;
+  box.appendChild(el);
+  setTimeout(() => el.remove(), ok ? 4000 : 9000);
+}
+async function post(path, fields) {
+  const body = new URLSearchParams(Object.assign({csrf: CSRF}, fields));
+  let r, j;
+  try {
+    r = await fetch(path, {method: "POST", body, credentials: "same-origin"});
+  } catch (e) { toast("network error: " + e.message, false); return false; }
+  if (r.status === 401) { location.href = "/admin/login"; return false; }
+  try { j = await r.json(); } catch (e) { toast("bad reply from surfd", false); return false; }
+  toast(j.ok ? (j.message || "done") : (j.error || "failed"), !!j.ok);
+  if (j.ok) refresh();
+  return !!j.ok;
+}
+
+function lobbyCard(L) {
+  const unit = L.unit ? esc(L.unit) : "no unit";
+  const unitCls = L.unit === "active" ? "up" : (L.unit ? "down" : "warn");
+  // Three states, not two. "alive" comes from the lobby's own heartbeat and
+  // needs no rcon, so a quiet rcon channel can no longer be drawn as a dead
+  // server -- which is exactly the wrong thing this panel said the first time
+  // the engine's amplification guard blocked it.
+  const rcon = L.up ? "answering" : (L.throttled ? "rcon paced" : "rcon quiet");
+  const stateCls = L.up ? "up" : (L.alive ? "warn" : "down");
+  const beatPill = L.beat
+    ? `<span class="pill ${L.alive ? "up" : "down"}">beat ${L.beat.age}s</span>`
+    : `<span class="pill down">no heartbeat</span>`;
+  let players = "";
+  if (!L.up) {
+    const extra = L.beat
+      ? ` The server is heartbeating (${L.beat.players}/${L.beat.max} on ` +
+        `${esc(L.beat.map)}, ${L.beat.age}s ago), so it is running.`
+      : "";
+    players = `<div class="empty">${esc(L.error || "not reachable")}${extra}</div>`;
+  } else if (!L.players.length) {
+    players = `<div class="empty">nobody connected</div>`;
+  } else {
+    players = `<table><thead><tr><th>name</th><th>id</th><th></th></tr></thead><tbody>` +
+      L.players.map(p => `<tr>
+          <td>${esc(p.name)}${p.spectator ? ' <span class="muted">(spec)</span>' : ""}</td>
+          <td>${p.userid}</td>
+          <td style="text-align:right"><button data-kick="${p.userid}"
+              data-tier="${esc(L.tier)}">kick</button></td>
+        </tr>`).join("") + `</tbody></table>`;
+  }
+  return `<div class="card">
+    <h2>Lobby ${esc(L.tier)}
+      <span class="pill ${stateCls}">${rcon}</span>
+      ${beatPill}
+      <span class="pill ${unitCls}">${unit}</span>
+      <span class="muted" style="font-weight:400">:${L.port}</span></h2>
+    <dl>
+      <dt>map</dt><dd>${esc(L.map) || "&mdash;"}</dd>
+      <dt>map uptime</dt><dd>${esc(L.map_uptime) || "&mdash;"}</dd>
+      <dt>server uptime</dt><dd>${esc(L.uptime) || "&mdash;"}</dd>
+      <dt>cpu</dt><dd>${esc(L.cpu) || "&mdash;"}</dd>
+    </dl>
+    <h3>Players</h3>${players}
+    <h3>Change map</h3>
+    <div class="row">
+      <input type="text" id="map-${esc(L.tier)}" placeholder="surf_kitsune"
+             value="" spellcheck="false">
+      <button class="primary" data-map="${esc(L.tier)}">Go</button>
+    </div>
+    <h3>Rotation</h3>
+    <div class="row">
+      <input type="text" id="maps-${esc(L.tier)}" spellcheck="false"
+             value="${esc(L.lobby_maps)}" placeholder="space separated">
+      <button data-maps="${esc(L.tier)}">Save</button>
+    </div>
+    <div class="row">
+      <input type="number" id="cycle-${esc(L.tier)}" min="0" max="86400"
+             value="${esc(L.lobby_cycle)}" placeholder="seconds (0 = off)">
+      <button data-cycle="${esc(L.tier)}">Set cycle</button>
+    </div>
+    <h3>Hostname</h3>
+    <div class="row">
+      <input type="text" id="host-${esc(L.tier)}" value="${esc(L.hostname)}"
+             spellcheck="false">
+      <button data-host="${esc(L.tier)}">Rename</button>
+    </div>
+    <h3>Announce</h3>
+    <div class="row">
+      <input type="text" id="say-${esc(L.tier)}" placeholder="message to players"
+             maxlength="120">
+      <button data-say="${esc(L.tier)}">Say</button>
+    </div>
+    <h3>Process</h3>
+    <div class="row">
+      <button data-unit="start"   data-tier="${esc(L.tier)}">Start</button>
+      <button data-unit="restart" data-tier="${esc(L.tier)}">Restart</button>
+      <button class="danger" data-unit="stop" data-tier="${esc(L.tier)}">Stop</button>
+    </div>
+  </div>`;
+}
+
+function directoryRow(d) {
+  const age = d.age < 0 ? 0 : d.age;
+  const live = d.live
+    ? `<span class="pill up">${age}s</span>`
+    : `<span class="pill down">${age}s stale</span>`;
+  return `<tr>
+    <td>${esc(d.node)}</td><td>${esc(d.name)}</td><td>${esc(d.map)}</td>
+    <td>${d.players}/${d.max}</td><td>${esc(d.addr)}</td><td>${live}</td></tr>`;
+}
+
+// Patch 423: the data drive.  Evidence is kept forever since run_evidence_days 0.
+function gb(n) { return (n / 1073741824).toFixed(1) + " GB"; }
+function renderDisk(d) {
+  const box = document.getElementById("disk");
+  if (!d) { box.innerHTML = ""; return; }
+  if (d.error) {
+    box.innerHTML = `<p class="note">Data drive: could not be read (${esc(d.error)}).</p>`;
+    return;
+  }
+  const line = `${gb(d.free)} free of ${gb(d.total)} (${d.used_pct}% used) on ${esc(d.path)}`;
+  if (!d.warn) { box.innerHTML = `<p class="note">Data drive: ${line}.</p>`; return; }
+  const sizes = Object.entries(d.sizes || {}).map(([k, v]) => `${esc(k)} ${gb(v)}`).join(", ");
+  box.innerHTML = `<div class="card" style="margin-bottom:1rem;border-color:rgba(255,122,112,.5);background:#1c0f0e">
+    <strong>The data drive is filling up: ${line}.</strong>
+    <p class="note">This warns under ${gb(d.floor)}. Run evidence is never deleted
+    (run_evidence_days 0); data/ holds ${sizes || "-"}.</p></div>`;
+}
+
+async function refresh() {
+  let j;
+  try {
+    const r = await fetch("/admin/api/state", {credentials: "same-origin"});
+    if (r.status === 401) { location.href = "/admin/login"; return; }
+    j = await r.json();
+  } catch (e) { return; }
+  if (!j.ok) return;
+  document.getElementById("lobbies").innerHTML = j.lobbies.map(lobbyCard).join("");
+  const tb = document.querySelector("#directory tbody");
+  tb.innerHTML = j.directory.length
+    ? j.directory.map(directoryRow).join("")
+    : `<tr><td colspan="6" class="empty">no rows</td></tr>`;
+  renderDisk(j.disk);
+  document.getElementById("clock").textContent =
+    new Date(j.t * 1000).toLocaleTimeString();
+}
+
+async function loadLog(which) {
+  currentLog = which;
+  document.querySelectorAll("#logtabs button").forEach(b =>
+    b.classList.toggle("primary", b.dataset.log === which));
+  const pre = document.getElementById("logbody");
+  try {
+    const r = await fetch("/admin/api/logs?which=" + encodeURIComponent(which),
+                          {credentials: "same-origin"});
+    if (r.status === 401) { location.href = "/admin/login"; return; }
+    const j = await r.json();
+    pre.textContent = j.ok ? (j.text || "(empty)") : (j.error || "failed");
+  } catch (e) { pre.textContent = "could not load: " + e.message; }
+}
+
+document.getElementById("logtabs").innerHTML =
+  [["surfd", "surfd"]].concat(TIERS.map(t => [String(t), "lobby " + t]))
+    .map(([k, label]) =>
+      `<button data-log="${esc(k)}">${esc(label)}</button>`).join("");
+
+document.addEventListener("click", ev => {
+  const b = ev.target.closest("button");
+  if (!b) return;
+  const d = b.dataset;
+  const val = id => (document.getElementById(id) || {}).value || "";
+  if (d.log)        return loadLog(d.log);
+  if (d.map)        return post("/admin/api/map",
+                        {tier: d.map, map: val("map-" + d.map)});
+  if (d.maps)       return post("/admin/api/maps",
+                        {tier: d.maps, maps: val("maps-" + d.maps)});
+  if (d.cycle)      return post("/admin/api/cycle",
+                        {tier: d.cycle, cycle: val("cycle-" + d.cycle)});
+  if (d.host)       return post("/admin/api/hostname",
+                        {tier: d.host, hostname: val("host-" + d.host)});
+  if (d.say)        return post("/admin/api/say",
+                        {tier: d.say, text: val("say-" + d.say)});
+  if (d.kick)       return post("/admin/api/kick",
+                        {tier: d.tier, userid: d.kick});
+  if (d.unit)       return post("/admin/api/unit",
+                        {tier: d.tier, action: d.unit});
+  if (b.id === "flush") {
+    if (confirm("Empty the directory table? Live lobbies will reappear on " +
+                "their next heartbeat, within about 15 seconds."))
+      return post("/admin/api/flush", {});
+  }
+});
+
+refresh();
+// The page poll is cheap -- /api/state answers mostly from surfd's own
+// heartbeat table and a short-lived rcon cache. What bounds actual rcon
+// traffic is STATUS_TTL in admin.py, not this interval. Do not "fix" a
+// sluggish player list by lowering this; lower STATUS_TTL, and read the
+// amplification-guard essay in rcon.py before you do.
+setInterval(refresh, 10000);
+loadLog("surfd");
+setInterval(() => loadLog(currentLog), 15000);
+</script>
+</body>
+</html>

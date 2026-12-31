@@ -1,0 +1,7 @@
+# Zone data: source and attribution
+
+The World of Surf project operator confirmed redistribution of the public zone collection on 25 November 2026 and requested these downloads. This is not a claim that World of Surf authored every zone. Thanks to the original Momentum Mod and community zoners, map authors and World of Surf curators. The display tiers come from the [World of Surf catalogue](https://play.proto.bar/api/board?maps=1), which uses KSF and Momentum ratings.
+
+Original notices and source terms remain in effect. No new license or public-domain dedication is made for third-party data. Neither a timer's software license nor another zone repository's Unlicense automatically licenses this collection. See the [previous attribution](https://github.com/ProtoAus/surf-zones/releases/download/wos-zones-20261125-725567e8b6b9/LICENSE-DATA.md).
+
+`native/` retains the original bytes and metadata from the [public zone mirror](https://maps.proto.bar/manifests/public.json). `report.json` records source URLs, SHA-256, exact filenames, conversion warnings and rejected routes. The `z/` files are unverified conversions, not authenticated timer dumps or upstream endorsements. No BSPs, Valve assets, timer plugins, account records or private editor drafts are distributed here. Please [contact the maintainers](https://github.com/ProtoAus/world-of-surf-zones/issues) for corrections, credits or removal requests.

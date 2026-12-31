@@ -1,0 +1,262 @@
+// P1084: hud_player's Stats page in the main menu -- client/cl_profile.qc's
+// breakdown, tier lists, per-map rows and player search, hosted as cl_avatar.qc
+// hosts them, on the menu's own player handle (MH_Me) and board transport.
+// P1198: every player click in the menu opens it (MStats_Player); the old public
+// profile dialog is gone, and its inventory grid is the page's Inventory window.
+#define MS_TWOSIDED 1024        // CSQC's DRAWFLAG_TWOSIDED, for the crown's polygons
+string ms_pf_other;             // a player picked from the search; "" is me
+float  ms_pf_zoned;
+float  ms_back;                 // P1198: the screen a player click came from
+float  ms_inv;                  // the Inventory window is up
+float  ms_friends_pending;      // apply after Profile_Show resets the new player's tab
+float  ms_friends_drawn;        // suppress the second friends list even on a player's click frame
+// Profile -> board -> another profile: remember which profile owns the board.
+string ms_bother;
+float ms_bback;
+
+void(string who) MStats_SetOther =
+{
+	Course_Close();
+	if (ms_pf_zoned) strunzone(ms_pf_other);
+	ms_pf_other = ""; ms_pf_zoned = FALSE;
+	Grid_Reset();
+	ms_inv = ms_friends_pending = FALSE;
+	pf_recent_tab = 0;
+	if (who != "" && who != MH_Me())
+	{
+		ms_pf_other = strzone(who); ms_pf_zoned = TRUE;
+	}
+};
+
+// Profile_Show resets the tab when returning from a different row's profile.
+void() MStats_ReturnProgress =
+{
+	local string who;
+	who = ms_pf_other == "" ? MH_Me() : ms_pf_other;
+	if (who != "") Profile_Show(who);
+	Profile_Page(4);
+};
+
+void() MStats_Open =
+{
+	sui_text_unfocus();
+	MStats_SetOther("");
+	Profile_Reset();
+	ms_back = SCREEN_MAIN;
+	pf_cm = mh_mode;                // P1122: the kind the home panel showed
+	pf_cm_slide = Profile_KindPlace(pf_cm);
+	if (mh_source_picked)
+	{
+		pf_cs = !mh_source;         // home's 0 is World of Surf, the page's 1
+		pf_cs_picked = TRUE;
+	}
+	pf_sw_slide = !pf_cs;           // P1130: opening must not animate from another source
+	Profile_Stale(60);
+	Profile_TierShow(-2);           // opens on the results, as hud_player does
+	// P1130: changing the home switch must also invalidate a cached profile's rows.
+	// A different player will be asked by Profile_Show; do not ask for their old rows here.
+	if (!strcmp(pf_who, MH_Me()) && pf_rf_ok)
+	if (pf_rf_cm != pf_cm || pf_rf_cs != pf_cs) Profile_RowsAsk();
+	menu_screen = SCREEN_STATS;
+};
+
+void() MStats_OpenFriends =
+{
+	MStats_Open();
+	ms_friends_pending = TRUE;
+};
+
+float() MStats_FriendsUp = { return menu_screen == SCREEN_STATS && ms_friends_drawn; };
+
+// P2328: already a friend or asked (the held Friends rows; `who` an 8-hex mark, or a 12-hex handle's first 8).
+float(string who) MS_FriendOf =
+{
+	local float i;
+	local string m;
+	m = substring(who, 0, 8);
+	for (i = 0; i < mf_count; i = i + 1)
+		if (tokenize(bufstr_get(mf_rows, i)) >= 2)
+		if (!strcmp(argv(0), m))
+		if (stof(argv(1)) == 3 || stof(argv(1)) == 1) return TRUE;
+	return FALSE;
+};
+void(string who) MS_AddFriend =
+{
+	if (clientstate() == 2 && serverkey("board") != "local")
+	{
+		localcmd(sprintf("cmd friend add %s\n", who));
+		MF_AddNote(who, "Friend request sent through this lobby.");
+		return;
+	}
+	if (mf_wire || mf_req) { MF_AddNote(who, "Friends is busy; try again in a moment."); return; }
+	if (!checkbuiltin(friends_sign)) { MF_AddNote(who, "Update World of Surf to add friends here."); return; }
+	MF_AddNote(who, "Sending friend request...");
+	MF_Ask("add", who);
+};
+
+// P1198: a player's name or picture anywhere in the menu.  `who` is an 8-hex mark
+// or 12-hex handle (Profile_IsWho refuses anything else on the page).
+void(string who) MStats_Player =
+{
+	local float back, board;
+	back = menu_screen;
+	if (back == SCREEN_STATS) { MStats_SetOther(who); return; }   // keep where Back goes
+	board = (back == SCREEN_CREATE && Mlb_IsOpen() && mlb_race == "");
+	if (board)
+	{
+		strunzone(ms_bother); ms_bother = strzone(ms_pf_other);
+		ms_bback = ms_back;
+		mlb_suspended = TRUE;
+	}
+	if (!menu_active) m_open();
+	MStats_Open();
+	MStats_SetOther(who);
+	if (back == SCREEN_CHAT || back == SCREEN_STORY || back == SCREEN_CREATE
+	    || back == SCREEN_SETTINGS || back == SCREEN_VISUALS || back == SCREEN_TOURNAMENT) ms_back = back;
+};
+
+void() MStats_Close =
+{
+	Profile_Reset();
+	sui_text_unfocus();
+	Grid_Reset();
+	ms_inv = ms_friends_pending = ms_friends_drawn = FALSE;
+	menu_screen = ms_back;
+	ms_back = SCREEN_MAIN;
+	if (mlb_suspended && menu_screen == SCREEN_CREATE)
+	{
+		mlb_suspended = FALSE;
+		if (mlb_backstats)
+		{
+			MStats_SetOther(ms_bother);
+			ms_back = ms_bback;
+		}
+		strunzone(ms_bother); ms_bother = "";
+		sui_reset_actions();
+	}
+};
+
+float() MStats_InvOpen = { return ms_inv && menu_screen == SCREEN_STATS; };
+void() MStats_InvClose = { Grid_Reset(); ms_inv = FALSE; };
+void() MStats_InvToggle = { if (menu_screen == SCREEN_STATS) { Grid_Reset(); ms_inv = !ms_inv; } };
+
+// The menu can arrange your own items locally, but only a lobby can equip them.
+void(vector size, string nm) MStats_InvDraw =
+{
+	local float w, mine, known;
+	local vector p, worn;
+	local string note;
+	_action_elements_index = 0;
+	sui_fill('0 0 0', size, '0 0 0', 0.6, 0);
+	w = min(420, size_x - 32);
+	p = [floor((size_x - w) * 0.5), max(4, floor((size_y - (grid_open ? 2 : 1) * (w + 24) - 108) * 0.5))];
+	sui_style_panel(p, [w, 40], 10, 1);
+	sui_text(p + [12, 12], SZ_LABEL, ui_fit_text(nm, w - 100, SZ_LABEL), COL_TEXT, 1, 0);
+	if (ui_button("ms_inv_close", p + [w - 76, 6], [68, 28], "Back")) { MStats_InvClose(); return; }
+	mine = (ms_pf_other == "" && MH_Me() != "" && !strcmp(pf_handle, MH_Me()));
+	known = (pf_state == PFS_OK && pf_inventory_known);
+	worn = [pf_cosmetics_y, pf_cosmetics_z > 0 && pf_cosmetics_z != DUNCE_CAP, pf_santa];
+	if (pf_state == PFS_OK)
+		Grid_Data(known ? [pf_inventory_x, pf_inventory_y, pf_ownsanta] : worn, worn,
+		          known ? pf_inventory_z : pf_cosmetics_z - 1, pf_rewards, pf_can, pf_house, pf_cosmetics_z == DUNCE_CAP);
+	else Grid_Data('0 0 0', '0 0 0', 0, 0, 0, 0, 0);
+	note = (pf_state != PFS_OK) ? "Loading..." : (!known ? "Equipped items only" :
+	       (mine ? "Drag to arrange here. Equip in a lobby." : "Owned items (read-only)"));
+	sui_push_frame([0, p_y + 40], [size_x, size_y - p_y - 40]);
+	Grid_Panel([p_x, 4], w, size_y - p_y - 48, 12, mine, known, known, note);
+	sui_pop_frame();
+};
+
+void(vector size) MStats_Draw =
+{
+	local float me, pad, pic, ttl, tsz, hint, fw, fh, x, y, y0, cx, room;
+	local string who, nm, s, pick;
+
+	me = (ms_pf_other == "");
+	who = me ? MH_Me() : ms_pf_other;
+	acct_cl_is = (MH_Me() != "") ? 2 : 1;      // the menu knows only "has a player handle"
+	Profile_Frame();
+	if (who != "") Profile_Show(who);
+	if (ms_friends_pending)
+	{
+		ms_friends_pending = FALSE;
+		Profile_Page(3);
+	}
+	pad = 16; pic = 48; ttl = 24; tsz = 16; hint = 12;
+	fw = min(320, floor(size_x * 0.4)); fh = 30;
+	sui_style_panel('0 0 0', size, 12, 1);
+	sui_push_frame('0 0 0', size);
+
+	nm = (pf_state == PFS_OK) ? pf_name : (me ? cvar_string("name") : "");
+	Profile_Face([pad, pad], pic, substring(pf_handle, 0, 8), pf_state == PFS_OK && pf_av, nm);
+	x = pad * 2 + pic;
+	room = size_x - x - fw - pad * 2;
+	sui_text([x, pad + 2], [ttl, ttl], ui_fit_text(nm, room, [ttl, ttl]), COL_TEXT, 1, 0);
+	y = pad + ttl + 8;
+	s = me ? ((acct_cl_is == 2) ? "Steam account linked" : "Not linked to Steam") : "";
+	if (pf_state == PFS_OK)
+	{
+		s = strcat(s, me ? "   " : "", Profile_TierTag(pf_src));
+		if (Profile_Age(pf_last) != "")
+			s = strcat(s, "   last time ", Profile_Age(pf_last), (Profile_Age(pf_last) == "today") ? "" : " ago");
+	}
+	// P1198: the chips first, so the line gives way to them.
+	cx = x + room - ceil(hint * 7);
+	if (who != "")
+	if (Profile_Chip("ms_inventory", [cx, y - 2], [ceil(hint * 7), ceil(hint * 1.9)], "Inventory", hint, ms_inv))
+		MStats_InvToggle();
+	if (!me)
+	{
+		cx = cx - ceil(hint * 8) - 6;
+		if (Profile_Chip("ms_backme", [cx, y - 2], [ceil(hint * 8), ceil(hint * 1.9)], "Back to me", hint, FALSE))
+			MStats_SetOther("");
+		/*P2328 (Lex, 14 Dec: "add an add as friend button to the main menu player menu, when viewing a profile"): on a
+		  lobby the request goes as the game's own (cmd friend add); in the main menu by the menu's signed path
+		  (surfd menu_read op add, the engine signing it only while disconnected).*/
+		if (who != "" && !MS_FriendOf(who))
+		{
+			cx = cx - ceil(hint * 8) - 6;
+			if (Profile_Chip("ms_addfriend", [cx, y - 2], [ceil(hint * 8), ceil(hint * 1.9)], "Add friend", hint, FALSE))
+				MS_AddFriend(who);
+		}
+	}
+	if (!me && strcmp(mf_addnote, "") && !strcmp(mf_addwho, who) && time - mf_addnoteat < 8)
+		s = mf_addnote;
+	sui_text([x, y + 2], [hint, hint], ui_fit_text(s, cx - x - hint, [hint, hint]), COL_DIM, 1, 0);
+	Profile_Field("pf_qa", [size_x - pad - fw, pad], [fw, fh], tsz);
+	y0 = pad + pic + 12;
+	if (who != "" && pf_state == PFS_OK)
+		y0 = y0 + sui_profile_badges([pad, y0], pf_badge_mask, hint, size_x - pad * 2);
+	sui_fill([pad, y0], [size_x - pad * 2, 1], SUI_THEME_EDGE, 1, 0);
+
+	y0 = y0 + 12;
+	if (!me && pf_recent_tab == 3) Profile_Page(0);
+	if (cr_sheet && (pf_recent_tab != 4 || strcasecmp(cr_who, who))) Course_Close();
+	Profile_DrawStats([pad, y0], [size_x - pad * 2, size_y - pad - y0], ttl, tsz, hint, me);
+	ms_friends_drawn = (me && pf_recent_tab == 3);
+	// The search's list LAST: over everything, and the element sui answers for.
+	if (!ms_inv)
+		Profile_Drop([size_x - pad - max(fw, tsz * 18), pad + fh + 4], max(fw, tsz * 18), tsz, hint);
+	else
+		MStats_InvDraw(size, nm);
+	sui_pop_frame();
+
+	if (ms_inv) return;
+	if (Profile_BoardNavigate()) { Mlb_PollRequest(); return; }
+	pick = Profile_TakePick();
+	if (pick != "") MStats_SetOther(pick);
+};
+
+// `ui_stats [open [who]|close|inv]`: the page, and what it is showing.
+void() MStats_Probe =
+{
+	print(sprintf("ui_stats: screen %g who %s state %g name %s runs %g source %g\n", menu_screen == SCREEN_STATS,
+	              (ms_pf_other == "") ? strcat("me:", MH_Me()) : ms_pf_other, pf_state, pf_name, pf_n, pf_cs));
+	print(sprintf("ui_stats: kind %g rows-kind %g rows-source %g rows %g/%g waiting %g first %s\n",
+	              pf_cm, pf_rf_cm, pf_rf_cs, pf_rn, pf_total, pf_rows_wait,
+	              pf_rn ? bufstr_get(pf_bmap, 0) : "--"));
+	print(sprintf("ui_stats: inventory window %g known %g owned %g/%g equipped %g/%g\n",
+	              ms_inv, pf_inventory_known, pf_inventory_x, pf_inventory_y, pf_cosmetics_y, pf_cosmetics_z > 0 && pf_cosmetics_z != DUNCE_CAP));
+	print(sprintf("ui_stats: Santa owned %g equipped %g\n", pf_ownsanta, pf_santa));
+	print(sprintf("ui_stats: back %g board %s\n", ms_back, mlb_suspended ? mlb_map : "--"));
+};

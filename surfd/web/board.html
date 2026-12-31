@@ -1,0 +1,267 @@
+<!doctype html>
+<!-- Served by surfd at /board/, proxied from proto.bar/ftesurf/board/.
+     Every URL here is relative: surfd and the browser see different prefixes.
+     Views live in this one document, switched by the hash; board.js owns
+     which is visible and runview.js draws the run. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>World of Surf Leaderboard</title>
+<meta name="description" content="Official World of Surf times by default, with separate Counter-Strike: Source (KSF) and Momentum Mod boards.">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="board.css">
+<script src="board.js" defer></script>
+</head>
+<body>
+<!-- The site's header (src/release/site/site.css).  data-tab is board.js's
+     hook: which one is current is a function of the hash, not of the markup.
+     The Leaderboard href is a bare fragment so that leaving a profile is a hash
+     change and not a page load. -->
+<!-- sitenav:header page=board base=../ -->
+<header class="nav">
+  <nav class="nav-in" aria-label="Site">
+    <a class="brand" href="../" aria-label="World of Surf home"><span>World of</span><b>Surf</b></a>
+    <div class="links tabs">
+      <a data-tab="dl" href="../">Overview</a>
+      <a data-tab="board" href="#">Leaderboard</a>
+      <a data-tab="people" href="#who=">Players</a>
+      <a href="../zoning.html">Zoning</a>
+      <a href="../anticheat.html">Anti-Cheat</a>
+      <a href="https://play.proto.bar/tasup/">TAS uploads</a>
+    </div>
+    <a class="pill" href="../#download">Download</a>
+    <a class="pill pill-quiet" href="https://play.proto.bar/admin/">Log in</a>
+  </nav>
+</header>
+<!-- /sitenav -->
+<div class="wrap">
+
+  <header class="mast">
+    <h1>Leaderboard</h1>
+    <p class="tagline" id="board-intro">Official World of Surf times by default. Open a map to switch to CS:S (KSF) or Momentum Mod.</p>
+  </header>
+
+  <nav class="progress-nav" aria-label="Leaderboards" id="progress-nav">
+    <div class="board-tabs">
+      <a id="tab-maps" href="#">Maps</a>
+      <a id="tab-story" href="#ladder=story">Story</a>
+      <a id="tab-events" href="#ladder=events">Events</a>
+    </div>
+    <div id="view-as"></div>
+  </nav>
+  <p id="err" class="err" role="alert" hidden></p>
+
+  <section id="ladder" hidden aria-label="Chapter progress">
+    <div id="ladder-status" role="status"></div>
+    <div class="journey" id="journey" hidden>
+      <div>
+        <header id="ladder-summary"></header>
+        <div class="tools" id="ladder-filters" role="group" aria-label="Filter levels"></div>
+        <div id="chapters"></div>
+      </div>
+      <aside aria-label="Trophy leaders">
+        <details id="leader-panel" open>
+          <summary>Trophy leaders</summary>
+          <p class="summary" id="leader-count"></p>
+          <ol id="leaders"></ol>
+        </details>
+      </aside>
+    </div>
+  </section>
+
+  <section id="list">
+    <div class="tools">
+      <input id="q" type="search" placeholder="Map or mapper…" autocomplete="off"
+             spellcheck="false" aria-label="Search maps or mappers">
+      <select id="maptype" aria-label="Map type">
+        <option value="">Any type</option><option value="linear">Linear</option><option value="staged">Staged</option>
+      </select>
+      <div class="chips" role="group" aria-label="Sort maps">
+        <button type="button" class="chip" data-sort="active" aria-pressed="true">Active</button>
+        <button type="button" class="chip" data-sort="az" aria-pressed="false">A-Z</button>
+        <button type="button" class="chip" data-sort="runs" aria-pressed="false">Most WOS runs</button>
+        <button type="button" class="chip" data-sort="times" aria-pressed="false" hidden>Most times (all games)</button>
+        <button type="button" class="chip" data-sort="demos" aria-pressed="false" hidden>Most imported demos</button>
+        <button type="button" class="chip" data-sort="tier" aria-pressed="false">By tier</button>
+      </div>
+      <label class="summary"><input type="checkbox" id="archive" aria-controls="maps"> Include archive-only maps</label>
+    </div>
+    <div id="tiers" class="chips tierrow" role="group" aria-label="Filter by difficulty tier" hidden></div>
+    <div class="course-tools">
+      <div id="coursefilters" class="chips" role="group" aria-label="Missing clean times" hidden>
+        <button type="button" class="chip" data-left="main">Main missing</button>
+        <button type="button" class="chip" data-left="stages">Stages left</button>
+        <button type="button" class="chip" data-left="bonuses">Bonuses left</button>
+        <button type="button" class="chip" data-left="one" title="At least one clean time set and exactly one missing">One left</button>
+      </div>
+      <button type="button" id="mapreset" class="text-btn">Reset filters</button>
+      <span id="coursecontext"></span>
+    </div>
+    <p id="coursenote" class="summary" role="status"></p>
+    <p id="summary" class="summary" role="status" aria-live="polite" aria-atomic="true">Loading maps&hellip;</p>
+    <div class="course-key">
+      <span><i class="token done">✓</i> Time set</span><span><i class="token open">–</i> Still open</span>
+      <span><i class="token unknown">?</i> Unknown</span><span>Main · stages · round bonuses</span>
+      <span>S = stages · CP = checkpoints, not separate times</span>
+    </div>
+    <div class="course-panel">
+      <table class="catalogue" aria-label="Maps and WOS clean times">
+        <thead><tr id="maphead"></tr></thead>
+        <tbody id="maps"></tbody>
+      </table>
+      <p id="nomaps" hidden>No matching maps. <button type="button" class="text-btn" id="clearfilters">Clear filters</button></p>
+    </div>
+    <button id="mapsmore" class="more" type="button" aria-controls="maps" hidden>Show more maps</button>
+  </section>
+
+  <section id="map" hidden>
+    <div class="maphead">
+      <a id="fullshot" title="Open full map picture" hidden><img id="maphero" class="hero" alt="Full map picture"></a>
+      <div class="mapidentity">
+        <a class="back" id="mapback" href="#">&larr; All maps</a>
+        <h2 id="title" class="maptitle"></h2>
+        <div id="scope"></div>
+      </div>
+      <div class="picker">
+        <button id="prevleg" type="button" aria-label="Previous course">‹</button>
+        <select id="legs" aria-label="Course"></select>
+        <button id="nextleg" type="button" aria-label="Next course">›</button>
+      </div>
+    </div>
+    <details id="mapdetails">
+      <summary>Map downloads &amp; TAS uploads</summary>
+      <p class="mapacts"><a id="maptas" class="button" href="https://play.proto.bar/tasup/">TAS uploads for this map</a>
+        <a id="mapdl" class="button" href="../get.html" title="The map's .bsp, as the servers run it" hidden>Download map</a>
+        <a id="zonedl" class="button" href="../get.html" title="World of Surf's start, end and checkpoint zones for this map (.json)" hidden>Download zones</a></p>
+      <div id="builds"></div>
+    </details>
+    <p id="mapstatus" role="status"></p>
+    <button id="mapretry" type="button" class="button" hidden>Retry board</button>
+    <div id="boardtools" hidden>
+      <div class="switches">
+        <div id="srcs" class="seg" role="group" aria-label="Record source"></div>
+        <div id="styles" class="seg" role="group" aria-label="Style"></div>
+      </div>
+      <div id="ksftopup" class="tabrow" role="group" aria-label="Fetch records"></div>
+      <p id="mapnote" class="note" hidden></p>
+      <div id="boardstats"></div>
+      <div class="boardbar" id="boardnav">
+        <form id="boardsearch" role="search">
+          <input type="search" id="boardname" placeholder="Find on this board…" aria-label="Find a player on this board" maxlength="64" autocomplete="off">
+          <button type="submit">Find</button>
+        </form>
+        <div class="seg">
+          <button type="button" id="top">Top</button>
+          <button type="button" id="around">Around player</button>
+          <button type="button" id="friends" title="Favourites saved in this browser · loaded rows only">★ Friends</button>
+        </div>
+        <form id="jump">
+          <input type="number" id="rank" placeholder="Rank" aria-label="Go to rank" min="1" required inputmode="numeric">
+          <button type="submit">Go</button>
+        </form>
+        <label>Gap to <select id="ref"></select></label>
+      </div>
+      <div class="boardbar">
+        <span id="range" role="status"></span>
+        <button type="button" id="previous">Previous</button>
+        <button type="button" id="next">Next</button>
+      </div>
+      <p id="friendnote" class="summary" hidden></p>
+    </div>
+    <p id="empty" class="summary" hidden></p>
+    <table id="table" class="runs" hidden>
+      <thead><tr><th class="num">#</th><th>Player</th><th class="num">Time</th>
+        <th class="num gapcol" id="gaphead">To #1</th><th class="datecol">Date</th><th>Actions</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p id="moreerror" role="alert"></p>
+    <button id="more" class="more" type="button" hidden>Show more</button>
+  </section>
+
+  <section id="run" hidden>
+    <a class="back" id="runback" href="#">&larr; All maps</a>
+    <button id="runretry" class="more" type="button" hidden>Retry run viewer</button>
+    <h2 id="runtitle" class="runtitle"></h2>
+    <p id="runsub" class="runsub"></p>
+    <p id="runwarn" class="note note-imported" hidden></p>
+    <div id="runstats" class="stats"></div>
+    <div id="runcanvas" class="runview"></div>
+    <p class="run3d"><a id="run3d" class="button" href="#">Watch in 3D</a></p>
+    <div id="splitwrap" hidden>
+      <h3 class="minor">Splits</h3>
+      <ul id="runsplits" class="splits"></ul>
+    </div>
+    <details class="drop">
+      <summary>Recording details</summary>
+      <dl id="runhead" class="kv"></dl>
+      <p><a id="rundl" class="button" href="#">Download the .rec</a></p>
+      <p class="note">A <code>.rec</code> is the server&rsquo;s own recording of the
+        run. The game replays it with <code>replay</code>; this page reads the
+        same file.</p>
+    </details>
+  </section>
+
+  <section id="people" hidden>
+    <a class="back" id="pick-back" href="#">&larr; All maps</a>
+    <h2 class="maptitle">Players</h2>
+    <div class="tools">
+      <input id="pq" type="search" placeholder="Search players" autocomplete="off"
+             spellcheck="false" aria-label="Search players">
+      <div id="playersources" class="seg" role="group" aria-label="Player record source"></div>
+    </div>
+    <p id="psummary" class="summary" role="status" aria-live="polite"></p>
+    <p class="summary" id="picker-hint" hidden>Choose a public WOS player to see their course and medal progress. This saves a preference in this browser, not a sign-in.</p>
+    <ul id="people-list" class="req"></ul>
+  </section>
+
+  <section id="player" hidden>
+    <a class="back" id="playersback" href="#who=">&larr; Players</a>
+    <h2 id="ptitle" class="maptitle"></h2>
+    <p id="psub" class="runsub"></p>
+    <div id="pstats" class="stats"></div>
+    <section id="courseprofile" aria-label="WOS clean progress" hidden>
+      <h3 class="minor">WOS · Clean <a id="browsemaps" class="plink">Browse Maps →</a></h3>
+      <div id="coursebars"></div>
+      <p id="profilenote" class="summary" role="status"></p>
+      <div id="near" hidden>
+        <h3 class="minor">One course left <span class="hint" id="nearcount"></span> <a id="browseone" class="plink">Open in Maps →</a></h3>
+        <div class="course-panel">
+          <table class="catalogue" aria-label="Maps with one course left">
+            <thead><tr><th>Map</th><th class="tier">Tier</th><th class="finishers">Finishers</th>
+              <th class="pb">PB</th><th>Missing</th><th>Progress</th></tr></thead>
+            <tbody id="nearrows"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+    <div id="compwrap" hidden>
+      <h3 class="minor">Maps finished, by difficulty <span class="hint">click a tier for its maps</span></h3>
+      <div id="compsource" class="seg compmode" role="group" aria-label="Completion source" hidden></div>
+      <div id="compmode" class="seg compmode" role="group" aria-label="Kind of map" hidden></div>
+      <div id="pcomp" class="comp"></div>
+    </div>
+    <p id="compnote" class="note" hidden></p>
+    <h3 class="minor">Results, best first</h3>
+    <table id="ptable" class="runs" hidden>
+      <thead><tr><th class="num">Place</th><th>Map</th><th class="legcol">Leg</th>
+        <th class="num">Time</th><th class="datecol">Date</th><th></th></tr></thead>
+      <tbody id="prows"></tbody>
+    </table>
+    <button id="pmore" class="more" type="button" hidden>Show more</button>
+  </section>
+
+  <footer>
+    <p><span class="vchip">VERIFIED</span> the server re-simulated the recording exactly, or it was reviewed.</p>
+    <p><span class="src src-ranked">WOS</span> set on a World of Surf server.
+      <span class="src src-momentum">MOM</span> <span class="src src-ksf">KSF</span>
+      imported from Momentum Mod and the KSF servers. The times are theirs;
+      imported lines are reconstructed from demos and are lower fidelity than
+      runs recorded here.</p>
+    <p><a class="dimlink" href="https://play.proto.bar/admin/runs">Run review</a></p>
+  </footer>
+
+</div>
+</body>
+</html>

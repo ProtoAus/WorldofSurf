@@ -1,0 +1,89 @@
+// Ragdoll Man. Local +Z is up. Build limits at rest, then enter on the live pose.
+refpose skin
+updatebody default
+animate 0
+shape box
+body seat Hip
+size 9 15 7
+mass 11
+// The shared impact impulse targets this body by name.
+body chest Spine1
+size 10 15 14
+offset 0 0 10
+mass 16
+body helmet Neck
+shape sphere
+size 6.6
+offset 0 0 7
+mass 5
+
+// A single long capsule includes each boot or glove. Caps add a radius at both ends.
+updatebody default
+shape capsule
+body lthigh UpperLeg_L
+size 3.8 3.8 7
+offset 0 0 -6.75
+mass 6
+body rthigh UpperLeg_R
+size 3.8 3.8 7
+offset 0 0 -6.75
+mass 6
+body lshin LowerLeg_L
+size 3.6 3.6 11
+offset 0.5 0 -8.4
+mass 4
+body rshin LowerLeg_R
+size 3.6 3.6 11
+offset 0.5 0 -8.4
+mass 4
+body larm UpperArm_L
+size 3.3 3.3 5
+offset 0 0 -5.5
+mass 3
+body rarm UpperArm_R
+size 3.3 3.3 5
+offset 0 0 -5.5
+mass 3
+// Box3D recognises distal limbs by name (forearm, shin) for torso contact.
+body lforearm LowerArm_L
+size 3.2 3.2 10
+offset 0 0 -7.8
+mass 2
+body rforearm LowerArm_R
+size 3.2 3.2 10
+offset 0 0 -7.8
+mass 2
+
+updatejoint default
+type point
+axis 0 0 1
+histop 0.6
+lostop2 -0.65
+histop2 0.65
+joint waist seat chest
+joint collar chest helmet
+
+updatejoint default
+axis 0 0 -1
+histop 1.27
+joint hip_l seat lthigh
+joint hip_r seat rthigh
+updatejoint default
+histop 1.53
+lostop2 -1.1
+histop2 1.1
+joint shoulder_l chest larm
+joint shoulder_r chest rarm
+
+// Knees flex towards -X, elbows towards +X.
+updatejoint default
+type hinge
+axis 0 1 0
+lostop -0.04
+histop 2.34
+joint knee_l lthigh lshin
+joint knee_r rthigh rshin
+updatejoint default
+axis 0 -1 0
+joint elbow_l larm lforearm
+joint elbow_r rarm rforearm

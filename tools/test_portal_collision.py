@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""Actual native portal CSG and eye height regressions, no game/deployment/data access.
+
+--out must be under an already-owned task root. Includes an acting pre-fix
+control which must fail the glancing thin-wall invariant.
+"""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+from test_portals import PREFIX, function
+
+TYPES = r'''
+#include "mover.h"
+typedef float vec4_t[4];
+typedef struct {vec3_t normal;float dist;} plane_t;
+typedef struct {float fraction;int startsolid,allsolid,entnum;vec3_t endpos;plane_t plane;} trace_t;
+typedef struct {vec3_t origin,angles,mins,maxs;float portalhalf[2];int isportal;} physent_t;
+#define PM_PORTAL_CONTACT 2
+static struct {int physicsmode,sourceversion;} movevars;
+static struct {vec3_t player_mins,player_maxs;} pmove;
+#define PHYSMODE_SOURCE 42
+#define VectorCopy(a,b) memcpy((b),(a),sizeof(vec3_t))
+#define VectorNegate(a,b) VectorScale(a,-1,b)
+#define VectorAdd(a,b,o) do {int k;for(k=0;k<3;k++)(o)[k]=(a)[k]+(b)[k];}while(0)
+#define VectorSubtract(a,b,o) do {int k;for(k=0;k<3;k++)(o)[k]=(a)[k]-(b)[k];}while(0)
+#define VectorInterpolate(a,s,b,o) do {int k;float v=(s);for(k=0;k<3;k++)(o)[k]=(a)[k]+v*((b)[k]-(a)[k]);}while(0)
+#ifndef min
+#define min(a,b) ((a)<(b)?(a):(b))
+#define max(a,b) ((a)>(b)?(a):(b))
+#endif
+static void PM_PortalCSGReport(int ent,int plane,float miss){(void)ent;(void)plane;(void)miss;}
+'''
+# The world for PM_CarveExitRest's rest trace: open, or a face at x = stub_wall_x
+# that the hull's front (+16) meets.
+STUB = r'''
+static float stub_wall_x=1e9f;
+trace_t PM_PlayerTrace(vec3_t s,vec3_t e,unsigned int mask) {
+ trace_t t;(void)mask;memset(&t,0,sizeof(t));t.fraction=1;t.entnum=-1;VectorCopy(e,t.endpos);
+ if (s[0]+16<=stub_wall_x&&e[0]+16>stub_wall_x){
+  t.fraction=(stub_wall_x-16-1/32.f-s[0])/(e[0]-s[0]);VectorInterpolate(s,t.fraction,e,t.endpos);
+  t.plane.normal[0]=-1;t.entnum=0;}
+ return t;
+}
+'''
+TEST = r'''
+static int checks;
+static trace_t Impact(vec3_t start,vec3_t end) {
+ trace_t t;memset(&t,0,sizeof(t));t.fraction=(17-16.03125f)/45;
+ VectorInterpolate(start,t.fraction,end,t.endpos);t.plane.normal[0]=1;return t;
+}
+int main(void) {
+ physent_t p;trace_t t;vec3_t start={17,55,0},end={-28,100,0};float prior;
+ memset(&p,0,sizeof(p));p.mins[0]=-.25f;p.maxs[0]=.25f;p.mins[1]=-64;p.maxs[1]=64;p.mins[2]=-128;p.maxs[2]=128;p.portalhalf[0]=64;p.portalhalf[1]=128;
+ pmove.player_mins[0]=pmove.player_mins[1]=-16;pmove.player_maxs[0]=pmove.player_maxs[1]=16;pmove.player_maxs[2]=62;
+ movevars.physicsmode=PHYSMODE_SOURCE;movevars.sourceversion=4;
+ // The centre crosses x=0 at y=72, OUTSIDE this opening. The swept hull
+ // must stop at the aperture border rather than pass through the thin wall.
+ t=Impact(start,end);PM_PortalCSG(&p,1,pmove.player_mins,pmove.player_maxs,start,end,&t);
+ assert(t.fraction<.25f);assert(t.endpos[0]>-4);assert(fabs(t.endpos[1]-64)<.05);assert(t.entnum==0);checks+=4;
+ // A centred crossing may reach the centre plane; traversal is separate.
+ start[1]=end[1]=0;t=Impact(start,end);PM_PortalCSG(&p,1,pmove.player_mins,pmove.player_maxs,start,end,&t);
+ assert(t.fraction>17.0f/45);assert(t.entnum==0);checks+=2;
+ // Point probes and outward departure must stay carved while the hull overlaps.
+ start[0]=1;end[0]=10;memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+ PM_PortalCSG(&p,1,pmove.player_mins,pmove.player_maxs,start,end,&t);
+ assert(!t.startsolid&&!t.allsolid);assert(t.fraction==1);checks+=2;
+ end[0]=start[0];memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+ PM_PortalCSG(&p,1,pmove.player_mins,pmove.player_maxs,start,end,&t);
+ assert(!t.allsolid);checks++;
+ // A back-side approach must retain the wall, not cross it without a warp.
+ start[0]=-17;end[0]=-11;memset(&t,0,sizeof(t));t.fraction=(17-16.03125f)/6;
+ VectorInterpolate(start,t.fraction,end,t.endpos);t.plane.normal[0]=-1;prior=t.fraction;
+ PM_PortalCSG(&p,1,pmove.player_mins,pmove.player_maxs,start,end,&t);assert(t.fraction==prior);checks++;
+ start[0]=end[0]=-1;memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+ PM_PortalCSG(&p,1,pmove.player_mins,pmove.player_maxs,start,end,&t);assert(t.startsolid&&t.allsolid);checks++;
+ // Outside the rectangle and below its physical sill still means solid wall.
+ start[0]=17;end[0]=-28;start[1]=end[1]=100;t=Impact(start,end);prior=t.fraction;
+ PM_PortalCSG(&p,1,pmove.player_mins,pmove.player_maxs,start,end,&t);assert(t.fraction==prior);checks++;
+ start[1]=end[1]=0;start[2]=end[2]=-130;t=Impact(start,end);prior=t.fraction;
+ PM_PortalCSG(&p,1,pmove.player_mins,pmove.player_maxs,start,end,&t);assert(t.fraction==prior);checks++;
+ // The eye goes by the posture, standing, half way down and crouched.
+ {
+  mover_state_t b;mover_rules_t r;float half;
+  memset(&b,0,sizeof(b));memset(&r,0,sizeof(r));r.eye_stand=64;r.eye_crouch=47;r.crouch_down_ms=400;r.crouch_up_ms=200;
+  assert(Mover_Eye(&b,&r,0)==64);checks++;
+  b.crouch=MOVER_CROUCH_GOING_DOWN;b.crouch_ms=200;half=Mover_Eye(&b,&r,0);assert(half<64&&half>47);checks++;
+  b.crouch=MOVER_CROUCH_DOWN;b.crouch_ms=0;b.low_box=1;assert(Mover_Eye(&b,&r,0)==47);checks++;
+  b.crouch=MOVER_CROUCH_STANDING;b.low_box=0;assert(Mover_Eye(&b,&r,0)==64);checks++;
+ }
+ // Patch 756, mover 5: a trace that starts in the wall behind an exit keeps the
+ // sill. Feet 1/32 above the bottom edge (z -128), centre 3 in front of the plane.
+ {
+  vec3_t s={3,0,-128+1/32.f},e={3,0,-128+1/32.f-2};
+  movevars.sourceversion=5;memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+  PM_PortalCSG(&p,1,pmove.player_mins,pmove.player_maxs,s,e,&t);
+  int sill_ground_ok=!t.allsolid&&t.fraction==0&&t.plane.normal[2]>.99f;assert(sill_ground_ok);checks++;
+  e[0]=6;e[2]=s[2];memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+  PM_PortalCSG(&p,1,pmove.player_mins,pmove.player_maxs,s,e,&t);
+  assert(!t.allsolid&&t.fraction==1);checks++;  // the walk out is still carved
+  e[2]=s[2]-.2f;memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+  PM_PortalCSG(&p,1,pmove.player_mins,pmove.player_maxs,s,e,&t);
+  assert(t.fraction==0&&t.plane.normal[2]>.99f);checks++;  // falling stops on the sill
+  e[0]=3;e[2]=s[2]-2;movevars.sourceversion=4;memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+  PM_PortalCSG(&p,1,pmove.player_mins,pmove.player_maxs,s,e,&t);
+  assert(t.fraction==1);checks++;  // mover 4 replays carve the sill away, as recorded
+  // A tilted door's bottom edge is not a floor: mover 5 sweeps it as mover 4 did.
+  // Box centre 3 in front and 40 above the bottom edge; the feet corner (along the
+  // door's up) starts 7.8 above the edge and the trace sinks 20 along up.
+  physent_t q=p;q.angles[0]=50;vec3_t qf,qr,qu,qs,qe;AngleVectors(q.angles,qf,qr,qu);
+  for(int k=0;k<3;k++){qs[k]=3*qf[k]-88*qu[k];qe[k]=qs[k]-20*qu[k];}
+  qs[2]-=31;qe[2]-=31;  // the trace moves the feet origin, 31 under the box centre
+  movevars.sourceversion=5;memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+  PM_PortalCSG(&q,1,pmove.player_mins,pmove.player_maxs,qs,qe,&t);float tilted5=t.fraction;
+  movevars.sourceversion=4;memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+  PM_PortalCSG(&q,1,pmove.player_mins,pmove.player_maxs,qs,qe,&t);
+  int tilted_unchanged_ok=tilted5==t.fraction;assert(tilted_unchanged_ok);checks++;
+ }
+ // Patch 758, mover 6: a hop leaving an exit with the hull's back still in the wall
+ // stopped dead where the back clears the plane (centre x 16.09). Mover 6 carries on.
+ {
+  vec3_t s={3,0,0},e={20,0,0};float f0;
+  movevars.sourceversion=5;pm_carveexit_frac=-1;memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+  PM_PortalCSG(&p,1,pmove.player_mins,pmove.player_maxs,s,e,&t);f0=t.fraction;
+  assert(fabs(t.endpos[0]-16.09375f)<.001f&&t.plane.normal[0]<-.99f);checks++;  // where the hop stopped
+  t=PM_CarveExitRest(t,s,e,0);assert(t.fraction==f0);checks++;                  // mover 5 still stops there
+  movevars.sourceversion=6;pm_carveexit_frac=-1;memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+  PM_PortalCSG(&p,1,pmove.player_mins,pmove.player_maxs,s,e,&t);assert(t.fraction==f0);checks++;
+  t=PM_CarveExitRest(t,s,e,0);
+  int carveexit_ok=t.fraction==1&&t.endpos[0]==20;assert(carveexit_ok);checks++;
+  // The rest is a real trace: a face 25 units on (centre 25 - 1/32) still stops it.
+  e[0]=40;stub_wall_x=41;pm_carveexit_frac=-1;memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+  PM_PortalCSG(&p,1,pmove.player_mins,pmove.player_maxs,s,e,&t);t=PM_CarveExitRest(t,s,e,0);
+  int obstacle_ok=fabs(t.endpos[0]-(25-1/32.f))<.001f&&fabs(t.fraction-(25-1/32.f-3)/37)<1e-5f&&t.plane.normal[0]<-.99f;
+  assert(obstacle_ok);checks++;stub_wall_x=1e9f;
+  // Leaving through a SIDE plane is still a wall under mover 6 (the glancing case).
+  vec3_t gs={17,55,0},ge={-28,100,0};pm_carveexit_frac=-1;t=Impact(gs,ge);
+  PM_PortalCSG(&p,1,pmove.player_mins,pmove.player_maxs,gs,ge,&t);
+  assert(t.fraction<.25f&&pm_carveexit_frac<0);checks++;
+ }
+ // Quarter roll: right, not local up, points vertically. The full AABB
+ // needs support, but a legitimately clear departure must keep its speed.
+ for(int sign=-1;sign<=1;sign+=2) for(int tall=36;tall<=62;tall+=26){
+  physent_t q=p;q.angles[2]=sign*90;q.portalhalf[0]=q.portalhalf[1]=64;
+  pmove.player_maxs[2]=tall;
+  vec3_t a={3,0,-64+1/32.f},b={3,0,-66},bad={3,0,-65},jamb={3,50,-55};
+  q.isportal=1;
+  movevars.sourceversion=19;memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+  PM_PortalCSG(&q,1,pmove.player_mins,pmove.player_maxs,bad,bad,&t);assert(!t.allsolid);checks++;
+  movevars.sourceversion=20;
+  for(int i=0;i<2;i++){
+   float *s=i?jamb:bad;memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+   PM_PortalCSG(&q,1,pmove.player_mins,pmove.player_maxs,s,s,&t);assert(t.allsolid);checks++;
+  }
+  memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+  PM_PortalCSG(&q,1,pmove.player_mins,pmove.player_maxs,a,b,&t);
+  assert(!t.startsolid && !t.allsolid && t.fraction<0.0001f && t.plane.normal[2]>.999f);checks++;
+  memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+  PM_PortalCSG(&q,1,pmove.player_mins,pmove.player_maxs,a,a,&t);assert(!t.allsolid);checks++;
+ }
+ // An upright corridor's side walls must survive the carve on the way
+ // through, on departure from inside the wall and on stationary probes.
+ for(int sign=-1;sign<=1;sign+=2) for(int tall=36;tall<=62;tall+=26){
+  physent_t q=p;q.isportal=1;q.portalhalf[0]=q.portalhalf[1]=64;
+  pmove.player_maxs[2]=tall;
+  vec3_t a={3,sign*47,0},b={3,sign*55,0},high={3,0,30};
+  for(int v=20;v<=21;v++){
+   movevars.sourceversion=v;
+   memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+   PM_PortalCSG(&q,1,pmove.player_mins,pmove.player_maxs,b,b,&t);
+   assert(t.allsolid==(v==21));checks++;
+   memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+   PM_PortalCSG(&q,1,pmove.player_mins,pmove.player_maxs,a,b,&t);
+   assert(!t.allsolid && (v==20 ? t.fraction==1 : fabsf(t.endpos[1]-sign*47.96875f)<.001f&&sign*t.plane.normal[1]<-.99f));checks++;
+   memset(&t,0,sizeof(t));t.startsolid=t.allsolid=1;
+   PM_PortalCSG(&q,1,pmove.player_mins,pmove.player_maxs,high,high,&t);
+   assert(!t.allsolid);checks++; // unchanged centre test on jump clearance
+  }
+ }
+ printf("PASS %d actual CSG/posture checks including rolled sill and upright jambs\n",checks);
+ return 0;
+}
+'''
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--engine', type=Path, required=True)
+    ap.add_argument('--out', type=Path, required=True)
+    ap.add_argument('--cc', default='C:/msys64/ucrt64/bin/gcc.exe')
+    a = ap.parse_args()
+    e = a.engine/'engine'
+    math = (e/'common/mathlib.c').read_text()
+    tst = (e/'common/pmovetst.c').read_text()
+    csg = function(tst, 'static void PM_PortalCSG(')
+    # The three scratch fields moved into pmt_ctx with the worker split.
+    statics = 'static float pm_carveexit_frac=-1; static vec3_t pm_carveexit_dir; static int pm_carveexit_depth;\n'
+    rest = function(tst, 'static trace_t PM_CarveExitRest(')
+    code = PREFIX + TYPES
+    for signature in ['void QDECL VectorAngles(', 'void QDECL AngleVectors (']:
+        code += function(math, signature)
+    code += 'static void PM_PortalAxes(const vec3_t a, vec3_t f, vec3_t r, vec3_t u){AngleVectors(a, f, r, u);}  // P2835 remembers the last answer\n'
+    code += statics + csg + STUB + rest + TEST
+    common = (e/'common').resolve()
+    mover = ['-DMOVER_STANDALONE', '-I'+str(common), str(common/'mover_eye.c'), str(common/'mover_crouch.c')]
+    a.out.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ)
+    env['PATH'] = str(Path(a.cc).parent)+os.pathsep+env.get('PATH','')
+    for arm in ['subject','negative','negative_back','negative_sill','negative_upright','negative_carveexit']:
+        armcode = code
+        if arm == 'negative_carveexit':
+            flag = '\t\t\t\tpm_carveexit_frac = bestfrac;\n'
+            assert armcode.count(flag) == 1
+            armcode = armcode.replace(flag, '')
+        if arm == 'negative_upright':
+            assert ' && planes[5][2] >= 0.7f && !rolled)' in armcode
+            armcode = armcode.replace(' && planes[5][2] >= 0.7f', '')
+        if arm == 'negative_sill':
+            begin = armcode.index('\tif (linked && movevars.sourceversion >= 5 && planes[5][2] >= 0.7f && !rolled)\n\t{\n\t\tfloat ds = DotProduct(start, planes[6])')
+            end = armcode.index('\n\t}\n', begin)+3
+            armcode = armcode[:begin]+armcode[end:]
+        if arm == 'negative_back':
+            begin = armcode.index('\t\tvec3_t approach;')
+            end = armcode.index('\t\thwidth = portal->portalhalf[0];',begin)
+            armcode = armcode[:begin]+armcode[end:]
+        if arm == 'negative':
+            begin = armcode.index('\t\t\t// Keep the swept boundary:')
+            end = armcode.index('\n\t\t}',begin)
+            armcode = armcode[:begin]+'\t\t\ttrace->fraction=1; VectorCopy(end,trace->endpos);'+armcode[end:]
+        src = a.out/('portal_collision_'+arm+'.c')
+        src.write_text(armcode)
+        exe = src.with_suffix('.exe')
+        subprocess.run([a.cc,'-std=c99','-O2','-Wall','-Werror',*mover,str(src),'-o',str(exe),'-lm'],env=env,check=True)
+        p = subprocess.run([str(exe)],env=env,capture_output=True)
+        (a.out/(arm+'.log')).write_bytes(p.stdout+p.stderr)
+        if arm == 'subject':
+            assert p.returncode == 0, p.stdout+p.stderr
+            print(p.stdout.decode().strip())
+        elif arm == 'negative_sill':
+            assert p.returncode != 0 and b'sill_ground_ok' in p.stderr, p.stdout+p.stderr
+            print('PASS pre-756 control carves the sill away and fails sill_ground_ok')
+        elif arm == 'negative_carveexit':
+            assert p.returncode != 0 and b'carveexit_ok' in p.stderr, p.stdout+p.stderr
+            print('PASS pre-758 control stops where the hull clears the exit and fails carveexit_ok')
+        elif arm == 'negative_upright':
+            assert p.returncode != 0 and b'tilted_unchanged_ok' in p.stderr, p.stdout+p.stderr
+            print('PASS control without the upright gate changes a tilted door and fails tilted_unchanged_ok')
+        else:
+            assert p.returncode != 0, 'pre-fix CSG control unexpectedly passed'
+            print('PASS '+('pre-fix unconditional-carve control fails glancing-wall assertion' if arm == 'negative' else 'pre-fix symmetric-carve control fails back-side wall assertion'))
+
+
+if __name__ == '__main__':
+    main()

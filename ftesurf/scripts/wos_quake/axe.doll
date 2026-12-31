@@ -1,0 +1,9 @@
+updatebody default
+// The handle runs along bone-local Y and the blade is thin along Z.
+shape box
+animate 0
+spawnpose current
+body weapon Axe
+dimensions 13.8 23.0 3.9
+offset -0.11 8.21 0.02
+mass 1.6

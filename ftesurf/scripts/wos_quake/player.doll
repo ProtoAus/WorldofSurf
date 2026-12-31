@@ -1,0 +1,108 @@
+// Bake joint limits in the mesh bind pose; FTE then places the bodies in the live pose.
+// The remaster's limb bones point down local +Y. Roll 90 puts capsule Z along +Y.
+updatebody default
+shape sphere
+animate 0
+
+body pelvis Hip
+dimensions 9
+mass 13
+body chest Spine2
+shape capsule
+dimensions 8.5 8.5 7
+offset 0 0 0 0 0 90
+mass 17
+body head Head
+dimensions 5.5
+mass 4
+
+updatebody default
+shape capsule
+animate 0
+body leftthigh UpperLeg_L
+dimensions 4.5 4.5 7
+mass 6
+offset 0 6.18 0 0 0 90
+body rightthigh UpperLeg_R
+dimensions 4.5 4.5 7
+mass 6
+offset 0 6.18 0 0 0 90
+body leftshin LowerLeg_L
+dimensions 3.6 3.6 8
+mass 4
+offset 0 6.03 0 0 0 90
+body rightshin LowerLeg_R
+dimensions 3.6 3.6 8
+mass 4
+offset -0.16 6.03 0 0 0 90
+body leftupper UpperArm_L
+dimensions 3.2 3.2 5
+mass 3
+offset 0 4.30 0 0 0 90
+body rightupper UpperArm_R
+dimensions 3.2 3.2 5
+mass 3
+offset 0 4.30 0 0 0 90
+body leftforearm LowerArm_L
+dimensions 2.7 2.7 5
+mass 2
+offset 0 3.44 0 0 0 90
+body rightforearm LowerArm_R
+dimensions 2.7 2.7 5
+mass 2
+offset 0 3.44 0 0 0 90
+
+// Model-space axes. Stops are radians, relative to the bind pose.
+updatejoint default
+type point
+joint waist pelvis chest
+pivot Spine1
+axis 0 -0.23 0.97
+histop 0.61
+lostop2 -0.45
+histop2 0.45
+joint neck chest head
+pivot Neck
+axis 0 0 1
+histop 0.74
+lostop2 -0.68
+histop2 0.68
+joint left_hip pelvis leftthigh
+axis -0.063 0.092 -0.994
+histop 1.31
+lostop2 -0.52
+histop2 0.52
+joint right_hip pelvis rightthigh
+axis 0.063 0.092 -0.994
+histop 1.31
+lostop2 -0.52
+histop2 0.52
+joint left_shoulder chest leftupper
+axis -0.528 -0.142 -0.837
+histop 1.50
+lostop2 -0.96
+histop2 0.96
+joint right_shoulder chest rightupper
+axis 0.528 -0.142 -0.837
+histop 1.50
+lostop2 -0.96
+histop2 0.96
+
+updatejoint default
+type hinge
+joint left_knee leftthigh leftshin
+axis -1 0 0
+lostop -0.05
+histop 2.40
+joint right_knee rightthigh rightshin
+axis -1 0 0
+lostop -0.05
+histop 2.40
+joint left_elbow leftupper leftforearm
+axis 0.78 0.03 -0.63
+lostop -0.07
+histop 2.45
+joint right_elbow rightupper rightforearm
+axis 0.61 0.07 0.79
+lostop -0.07
+histop 2.45

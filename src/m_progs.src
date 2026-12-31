@@ -1,0 +1,81 @@
+../ftesurf/menu.dat
+
+defs/m_defs.qc
+shared/sh_defs.qc
+shared/sh_gameaudio.qc
+shared/sh_time.qc
+shared/sh_chatroom.qc       // public room location prefix for m_chat.qc
+shared/sh_mapauthor.qc
+shared/sh_tricks.qc
+shared/sh_boardstyle.qc
+shared/sh_font.qc
+shared/sh_nativeui.qc
+// Patch 270.  The other two .src files have had this for a long time and this
+// one never did, because until public lobbies the menu had no reason to read
+// JSON.  The MENU VM really does have the builtins -- pr_menu.c:2463-2472
+// registers all ten in its own BuiltinList, name-resolved (#0:) exactly as
+// sh_json.qc declares them -- despite that file's header comment saying SSQC
+// and CSQC "both".  There is a third module and this is it.
+shared/sh_json.qc
+shared/sh_zonefile.qc
+sui_sys.qc
+shared/sh_ui.qc
+shared/sh_uikit.qc          // P1896: the UI kit (shared controls; tools/uikit.md)
+shared/sh_pad.qc            // P2689: controller button names
+shared/sh_unlock.qc         // P2287: the item-unlocked card; prototypes m_unlock.qc's hooks for m_main/m_friends
+menu/m_textsel.qc           // P2473: select and copy a menu chat's history (m_chat.qc, m_tournament.qc)
+// Patch 467: the feedback renderer, shared with csprogs like sui_sys.qc.
+// Needs only engine builtins; m_milk.qc below is its menu owner.
+milk_sys.qc
+
+// BEFORE m_main.qc, and the dependency runs one way: m_lobby.qc holds the
+// public-lobby list and knows nothing about the map picker, while m_main.qc
+// draws the rows with ui_thumb and resolves each lobby's map against ms_name.
+// Putting the drawing here instead would need both of those, which live below.
+menu/m_lobby.qc
+menu/m_pics.qc              // Patch 789: after m_lobby (Lob_NextReq), before its users
+menu/m_zonedl.qc
+menu/m_mapmedia.qc          // P1099: tiers, mounts and thumbnails from the Pi
+menu/m_loading.qc          // P1244: the loading screen (m_drawloading; m_draw draws it before the plaque)
+menu/m_crash.qc             // P1418: m_init calls Crash_Init
+menu/m_describe.qc         // P2302: console descriptions of the menu cvars and commands (m_init calls it)
+menu/m_main.qc
+// Browser draws with main helpers; callback and main use forward declarations.
+menu/m_tournament.qc
+// Private CSQC snapshot view; uses the picker/UI helpers and forward MF_* declarations.
+menu/m_friends.qc
+menu/m_chat.qc             // P963: explicit MENU lobby/DM proofs, no chat disk cache
+// Patch 467: AFTER m_main.qc -- it draws with ui_option/ui_chip/ui_button and
+// reads menu_screen/ms_consent, all defined there; m_main.qc reaches it
+// through the MM_* prototypes beside its SCREEN_* defines.
+menu/m_milk.qc
+menu/m_update.qc
+// ROADMAP 9: after m_main.qc for the same reason (ui_button, ui_chip, the
+// create screen's state); m_main.qc and m_lobby.qc's URI_Get_Callback reach it
+// through the Mlb_* prototypes.
+menu/m_board.qc
+// Patch 854: last, it draws with everything above (ui_*, MF_* proof, MP_Draw).
+menu/m_story.qc
+menu/m_story_editor.qc
+shared/sh_xmasseason.qc     // P3039: the Christmas date rule, before m_home.qc and m_settings.qc
+menu/m_home.qc             // tabbed home, after shared friends/chat/story
+menu/m_settings.qc         // P1638: the Settings page; after the MT_* and MM_* helpers it draws with
+menu/m_mapcards.qc         // P1062: shared board transport + public identity + integer times
+// P1658: after m_main.qc (ms_* buffers, ui_* widgets) and m_friends.qc (frename); m_main.qc
+// and m_lobby.qc's URI_Get_Callback reach them through prototypes.  m_maprows.qc reads m_goldsrc.qc.
+menu/m_goldsrc.qc          // the GoldSrc catalogue and its finder rows
+menu/m_fav.qc              // P1740: favourite maps (before m_maprows.qc, which draws the star)
+menu/m_courses.qc          // P2411: exact clean WOS courses, Maps and profile progress
+menu/m_maprows.qc          // the finder as a compact list
+menu/m_courseui.qc         // P2411: table columns, course picker and profile progress
+// P1084: hud_player's Stats page. The shim gives client/cl_profile.qc the six CSQC
+// names it reads from menu pieces; m_stats.qc hosts it as cl_avatar.qc does.
+menu/m_statshim.qc
+client/cl_profile.qc
+shared/sh_inventory.qc      // Uses sh_unlock's item icons; MStats_InvDraw hosts it.
+menu/m_stats.qc
+menu/m_mapupload.qc         // P1746: F8 map upload (after m_main, m_tournament, m_friends, m_mapmedia helpers)
+menu/m_vidrec.qc            // P1747: the Record window
+menu/m_gallery.qc           // P1900: ui_gallery, every menu button/chip/tab drawn by its own code
+menu/m_unlock.qc            // P2287: after cl_profile.qc and m_home.qc (pf_*, MH_Me)
+menu/m_review.qc            // P2398: the Review tab (after m_board.qc's json/itos names and m_main's ui_* helpers)

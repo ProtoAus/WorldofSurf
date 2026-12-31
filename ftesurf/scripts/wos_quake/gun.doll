@@ -1,0 +1,9 @@
+updatebody default
+// The barrel runs along bone-local Y. Center the hull on the mesh, not the grip.
+shape box
+animate 0
+spawnpose current
+body weapon Gun
+dimensions 5.2 32.4 8.4
+offset 0 4.2 1.0
+mass 2.8

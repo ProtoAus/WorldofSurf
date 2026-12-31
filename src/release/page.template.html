@@ -1,0 +1,141 @@
+<!doctype html>
+<!--
+  World of Surf landing page. release.ps1 renders exact receipt tokens with
+  ordinal string replacement; the Windows and optional Linux token sets are
+  checked by releaselib.ps1. Keep Linux-only tokens inside LINUX blocks.
+  Download titles retain archive sizes, hashes and compatibility details.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#000000">
+<title>World of Surf</title>
+<meta name="description" content="Free, open-source surf and bhop with Counter-Strike: Source and Momentum Mod movement. Download for Windows or Linux.">
+<meta property="og:title" content="World of Surf @@VERSION@@">
+<meta property="og:description" content="Free, open-source surf and bhop with Counter-Strike: Source and Momentum Mod movement. Download for Windows or Linux.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://proto.bar/ftesurf/">
+<meta property="og:image" content="https://proto.bar/ftesurf/og-worldofsurf.png">
+<meta property="og:site_name" content="World of Surf">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="World of Surf wordmark on a dark background">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="World of Surf @@VERSION@@">
+<meta name="twitter:description" content="Free, open-source surf and bhop with Counter-Strike: Source and Momentum Mod movement. Download for Windows or Linux.">
+<meta name="twitter:image" content="https://proto.bar/ftesurf/og-worldofsurf.png">
+<meta name="twitter:image:alt" content="World of Surf wordmark on a dark background">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="site.css?v=online">
+<script src="site.js?v=online" defer></script>
+</head>
+<body class="landing">
+
+<!-- sitenav:header page=home base=./ -->
+<header class="nav">
+  <nav class="nav-in" aria-label="Site">
+    <a class="brand" href="./" aria-label="World of Surf home"><span>World of</span><b>Surf</b></a>
+    <div class="links">
+      <a href="./" aria-current="page">Overview</a>
+      <a href="board/">Leaderboard</a>
+      <a href="board/#who=">Players</a>
+      <a href="zoning.html">Zoning</a>
+      <a href="anticheat.html">Anti-Cheat</a>
+      <a href="https://play.proto.bar/tasup/">TAS uploads</a>
+    </div>
+    <a class="pill" href="./#download">Download</a>
+    <a class="pill pill-quiet" href="https://play.proto.bar/admin/">Log in</a>
+  </nav>
+</header>
+<!-- /sitenav -->
+
+<main id="download">
+  <section class="hero">
+    <canvas id="runline" data-src="hero-run.json" aria-hidden="true"></canvas>
+    <div class="wrap">
+      <div class="hero-main">
+        <!-- The badge's colours cycle like the in-game board's Perfect (cl_hud.qc HUD_BoardGrade). -->
+        <h1 class="hero-brand"><img src="worldofsurf-wordmark.svg" width="720" height="320" alt="World of Surf"><span
+          class="beta" title="@@VERSION@@ &middot; @@DATE@@ &middot; QuakeC build @@QCBUILD@@ &middot; engine patch @@ENGINEPATCH@@"><span>B</span><span>E</span><span>T</span><span>A</span></span></h1>
+        <!-- The launcher installs the game into its own folder (or one the player picks) and updates it.
+             R2 serves it with Content-Disposition naming it WOS-Launcher(.exe), the name the
+             engine's update handoff runs (qkupdate.c QKU_Restart_f); `download` alone is ignored
+             cross-origin. P2686: 0.1.11 and later are the release's own launcher again. -->
+        <div class="cta">
+          <a class="btn" href="@@LAUNCHER_URL@@" download="WOS-Launcher.exe" title="Installs and updates World of Surf &middot; NVIDIA setup not tested on Windows yet &middot; SHA-256: @@LAUNCHER_SHA256@@">Download for Windows
+            <small>x64 &middot; launcher</small></a>
+          <!--LINUX-BEGIN-->
+          <a class="btn alt" href="@@LINUX_LAUNCHER_URL@@" download="WOS-Launcher" title="glibc @@LINUX_GLIBC@@+ &middot; engine patch @@LINUX_ENGINE@@ &middot; SHA-256: @@LINUX_LAUNCHER_SHA256@@">Download for Linux
+            <small>x86_64 &middot; launcher &middot; beta, unranked</small></a>
+          <!--LINUX-END-->
+        </div>
+        <!--LINUX-BEGIN-->
+        <!-- A browser saves the launcher without its execute bit, and its first start asks questions in a terminal, so a
+             double click does nothing. The command gives it a folder of its own: the game installs beside it. -->
+        <div class="linux-run">
+          <p class="launch-note">Linux: paste this in a terminal to download and start it</p>
+          <div class="cmdline"><pre class="cmd" id="linux-cmd" tabindex="0">mkdir -p ~/WorldofSurf &amp;&amp; cd ~/WorldofSurf &amp;&amp; curl -fLo WOS-Launcher @@LINUX_LAUNCHER_URL@@ &amp;&amp; chmod +x WOS-Launcher &amp;&amp; ./WOS-Launcher</pre>
+            <button class="copy" type="button" data-copy="linux-cmd" hidden>Copy</button></div>
+          <p class="launch-note">Already downloaded it? In its folder: <code>chmod +x WOS-Launcher &amp;&amp; ./WOS-Launcher</code></p>
+        </div>
+        <!--LINUX-END-->
+        <p class="launch-note">Full package:
+          <a href="@@URL@@" download="@@FILENAME@@" title="@@SIZE_BYTES@@ bytes &middot; SHA-256: @@SHA256@@">Windows</a> (@@SIZE_HUMAN@@)
+          <!--LINUX-BEGIN-->
+          &middot; <a href="@@LINUX_URL@@" download="@@LINUX_FILENAME@@" title="@@LINUX_SIZE_BYTES@@ bytes &middot; SHA-256: @@LINUX_SHA256@@">Linux</a> (@@LINUX_SIZE_HUMAN@@)
+          <!--LINUX-END-->
+        </p>
+        <!-- P2686: the launchers before 0.1.11, a way back if the new one fails. Saved as WOS-Launcher-old(.exe): the game
+             replaces only a WOS-Launcher(.exe) or ftesurf-launcher(.exe) with the feed's (qkupdate.c qku_launchernames). -->
+        <p class="launch-note">Old launcher:
+          <a href="https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-old-0.1.6.exe" download="WOS-Launcher-old.exe" title="If the new launcher does not work for you &middot; launcher 0.1.6 &middot; SHA-256: c8ce46f06b53ed9f5cbb35e55948b52e17dbcf01b84e6668e8325a0df46f83ff">Windows</a>
+          <!--LINUX-BEGIN-->
+          &middot; <a href="https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-old-0.1.7-linux-x86_64" download="WOS-Launcher-old" title="If the new launcher does not work for you &middot; launcher 0.1.7 &middot; SHA-256: 7add78133cd4fd0ff1d716191c96ec70f4e81d9b1af553fed51401969c1b3bb9">Linux</a>
+          <!--LINUX-END-->
+        </p>
+        <p class="launch-note"><strong class="nvidia">Optional NVIDIA RTX enhancements</strong><br>
+          DLSS Super Resolution and DLAA on Vulkan<br>
+          Manual Download: <a href="https://github.com/ProtoAus/ftequakers/tree/main/tools/dlss#guided-setup-windows-x64">Windows</a>
+          <!--LINUX-BEGIN-->
+          &middot; <a href="https://github.com/ProtoAus/ftequakers/tree/main/tools/dlss#native-linux-setup">Linux</a>
+          <!--LINUX-END-->
+        </p>
+        <!-- P2703: the game's own installer; only on the page from the release that has it (engine patch 2703). -->
+        <p class="launch-note"><strong class="amd">Optional AMD Radeon upscaling</strong><br>
+          FSR 4 on Vulkan, for newer Radeon cards on Windows (experimental)<br>
+          In the game: Settings, Graphics, Get FSR 4 &middot; <a href="https://github.com/ProtoAus/ftequakers/tree/main/tools/fsr#amd-fsr-4-on-vulkan">Guide and manual download</a>
+        </p>
+        <p class="launch-note"><a href="zones.html">Download surf &amp; bhop map zones</a> by tier for World of Surf and Shavit timers.</p>
+        <p class="launch-note">Windows launcher: free code signing provided by <a href="https://about.signpath.io">SignPath.io</a>,
+          certificate by <a href="https://signpath.org">SignPath Foundation</a> &middot; <a href="codesigning.html">Code signing policy</a></p>
+        <figure id="online" hidden>
+          <figcaption><strong></strong> players online <span></span></figcaption>
+          <svg viewBox="0 0 580 80" preserveAspectRatio="none" role="img" aria-label="Linked players in the main menu and players in lobbies over the last 24 hours"></svg>
+          <div><span>24h ago</span><span>Now</span></div>
+        </figure>
+      </div>
+      <!-- P876: site.js fills this from patchnotes.json (PATCHNOTES.md, rendered by release.ps1). -->
+      <aside class="notes" id="patchnotes" data-src="patchnotes.json" aria-labelledby="notes-h" hidden>
+        <h2 id="notes-h">Patch notes</h2>
+        <div class="notes-list" tabindex="0"></div>
+      </aside>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <nav aria-label="Project">
+    <a href="https://github.com/ProtoAus/WorldofSurf">Source</a>
+    <a href="https://github.com/ProtoAus/ftequakers">Built on FTEQW</a>
+    <a href="LICENSE.txt">Licence</a>
+    <a href="OFL.txt">Font licence</a>
+    <a href="version.json">Build details</a>
+    <a href="codesigning.html">Code signing policy</a>
+  </nav>
+</footer>
+
+</body>
+</html>

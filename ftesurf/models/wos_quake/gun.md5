@@ -1,0 +1,4 @@
+EXTERNALANIM
+model progs/wos_quake/player.md5mesh
+keepbone Gun
+frames progs/wos_quake/player.md5anim

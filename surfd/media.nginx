@@ -1,0 +1,40 @@
+# P1099: map media between releases, from /srv/nvme/ftesurf-site/media/, which the PC's
+# tools/mapmedia_refresh.py --publish writes. The menu fetches the two tables once a
+# session and a map's small thumbnail when no shipped atlas page holds it.
+location = /ftesurf/media/mapmeta.txt {
+    alias /srv/nvme/ftesurf-site/media/mapmeta.txt;
+    default_type text/plain;
+    add_header Cache-Control "public, max-age=300";
+}
+location = /ftesurf/media/mapdeps.txt {
+    alias /srv/nvme/ftesurf-site/media/mapdeps.txt;
+    default_type text/plain;
+    add_header Cache-Control "public, max-age=300";
+}
+location ~ "^/ftesurf/media/thumbs/(?<ftethumb>[0-9a-f-]{36})\.jpg$" {
+    root /srv/nvme/ftesurf-site/media/thumbs;
+    try_files /$ftethumb.jpg =404;
+    default_type image/jpeg;
+    add_header Cache-Control "public, max-age=86400";
+    autoindex off;
+    disable_symlinks if_not_owner;
+}
+# P1339: cosmetic replay-baked assets only, never arbitrary gamedir/player data.
+location ~ "^/ftesurf/media/rampwear/(?<fterampmap>[a-z0-9_-]{1,64})\.txt$" {
+    root /srv/nvme/ftesurf-site/media/rampwear;
+    try_files /$fterampmap.txt =404;
+    default_type text/plain;
+    add_header Cache-Control "no-cache";
+    autoindex off;
+    disable_symlinks if_not_owner;
+}
+location ~ "^/ftesurf/media/rampwear/(?<fterampatlas>[a-z0-9_-]{1,64}\.[0-9a-f]{64}\.png)(?<fterampencoded>\.b64)?$" {
+    root /srv/nvme/ftesurf-site/media/rampwear;
+    try_files /$fterampatlas$fterampencoded =404;
+    types { image/png png; text/plain b64; }
+    default_type application/octet-stream;
+    add_header Cache-Control "public, max-age=31536000, immutable";
+    autoindex off;
+    disable_symlinks if_not_owner;
+}
+location /ftesurf/media/ { return 404; }     # plain prefix: ^~ would hide the regex above

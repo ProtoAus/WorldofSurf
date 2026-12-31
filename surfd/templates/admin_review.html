@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Review · World of Surf admin</title>
+{% include "_admin_style.html" %}
+{% include "_admin_marks.html" %}
+</head>
+<body>
+<header>
+  <!-- sitenav:admin page=review -->
+  <a class="brand" href="/admin/" aria-label="World of Surf admin">{% include "_admin_brand.html" %}<span class="tag">Admin</span></a>
+  <nav class="nav" aria-label="Admin"><a href="/admin/">Fleet</a><a href="/admin/maps">Maps</a><a href="/admin/runs">Runs</a><a href="/admin/review" aria-current="page">Review <span class="pill warn" id="navreview" hidden></span></a><a href="/admin/top10">Top 10</a><a href="/admin/board">Board</a><a href="/admin/accounts">Accounts</a><a href="/admin/reports">Reports</a><a class="site-link" href="https://proto.bar/worldofsurf/">Site &#8599;</a></nav>
+  <!-- /sitenav -->
+  <span class="spacer"></span>
+  <form method="post" action="/admin/logout" style="margin:0">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit">Sign out</button>
+  </form>
+</header>
+
+<main>
+  <div class="card">
+    <h2>Review queue <span class="muted" style="font-weight:400" id="summary"></span></h2>
+    <p class="note">Ranked board times with check marks that no admin has looked at yet, best board place first:
+      world records, then the rest of each top 10. Approve records that you looked at it and it stays ranked. Reject
+      takes it off the board and the player's next best stands: a recorded run's reject is cleared on its run page, a
+      time with no recording's in the list below. Open a row to watch it and see all of its evidence.</p>
+    <div class="row" style="margin-bottom:.6rem">
+      <label><input type="checkbox" id="unchecked"> also list times marked only "other copy of the map" or
+        "no ruleset"</label>
+    </div>
+    <div class="scroll">
+      <table id="queue"><thead><tr>
+        <th class="num">place</th><th>map</th><th>leg</th><th>style</th><th>name</th><th class="num">time</th>
+        <th>submitted</th><th>marks</th><th>replay check</th><th></th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+    <p class="empty" id="empty" hidden>Nothing to review.</p>
+    <div class="row"><button id="more" hidden>Show more</button></div>
+  </div>
+  <div class="card" style="margin-top:1rem">
+    <h2>Rejected times with no recording <span class="muted" style="font-weight:400" id="xsum"></span></h2>
+    <p class="note">Times with no recording that you rejected in the queue, newest first. Undo puts one back: on the
+      board if it is still the player's best there, and in the queue again.</p>
+    <div class="scroll"><table id="rejected"><thead><tr>
+      <th>map</th><th>leg</th><th>style</th><th>name</th><th class="num">time</th><th>rejected</th><th>note</th><th></th>
+    </tr></thead><tbody></tbody></table></div>
+    <p class="empty" id="xempty" hidden>None.</p>
+  </div>
+  <div class="card" style="margin-top:1rem">
+    <h2>Mode board times with check marks <span class="muted" style="font-weight:400" id="rsum"></span></h2>
+    <p class="note">Personal bests on the GoldSrc 250, Ahop and CS 1.6 mode boards whose finish the lobby posted with
+      check reasons, newest first. A list only.</p>
+    <div class="scroll"><table id="race"><thead><tr>
+      <th>mode</th><th>map</th><th class="num">place</th><th>name</th><th class="num">time</th><th>set</th><th>why</th>
+    </tr></thead><tbody></tbody></table></div>
+    <p class="empty" id="rempty" hidden>None.</p>
+  </div>
+  <div class="card" style="margin-top:1rem">
+    <h2>Tournament scores the checks flagged <span class="muted" style="font-weight:400" id="tsum"></span></h2>
+    <p class="note">Tournament finishes the lobby scored with check reasons. Void is a record only: it puts your
+      note on the score. Standings, the settle and the lobby are not changed by it.</p>
+    <div class="scroll"><table id="tour"><thead><tr>
+      <th>match</th><th>round</th><th>map</th><th>player</th><th class="num">time</th><th>why</th><th>state</th><th></th>
+    </tr></thead><tbody></tbody></table></div>
+    <p class="empty" id="tempty" hidden>No flagged tournament scores.</p>
+  </div>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const CSRF = {{ csrf | tojson }};
+const VERDICT_CLS = {PASS: "up", HOLD: "warn", REFUSE: "down"};
+const VERDICT_TIP = {
+  PASS: "The replay checker re-ran every input and got the same run and time.",
+  HOLD: "The replay ran but did not match the recording: watch it before you decide.",
+  REFUSE: "The checker could not replay this kind of run (retry, a save, a park, spectating, an old build).",
+  "": "Not checked yet: the next sweep will."};
+let seq = 0;
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = String(text);
+  return e;
+}
+function pill(word, cls, tip) {
+  const e = word ? el("span", "pill " + (cls || ""), word) : el("span", "muted", "-");
+  if (tip) e.dataset.tip = tip;
+  return e;
+}
+function toast(msg, ok) {
+  const d = el("div", ok ? "ok" : "bad", msg);
+  document.getElementById("toast").appendChild(d);
+  setTimeout(() => d.remove(), ok ? 4000 : 9000);
+}
+function fmtMs(ms) {
+  if (!(ms >= 0)) return "-";
+  const m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60;
+  return m + ":" + String(s).padStart(2, "0") + "." + String(ms % 1000).padStart(3, "0");
+}
+function fmtDate(t) {
+  return t > 0 ? new Date(t * 1000).toLocaleString([], {dateStyle: "medium", timeStyle: "short"}) : "-";
+}
+function legLabel(track, leg) {
+  if (track <= 0) return leg <= 0 ? "Main" : "Stage " + leg;
+  return "Bonus " + track + (leg > 0 ? " / Stage " + leg : "");
+}
+function cell(...kids) { const td = el("td"); td.append(...kids); return td; }
+
+function place(r) {
+  if (!r.pos) return pill(">10", "grey", "outside the top 10 of " + (r.boards === 1 ? "its board" : "each of its "
+    + r.boards + " boards"));
+  const word = r.pos === 1 ? "WR" : "#" + r.pos;
+  const tip = "#" + r.pos + (r.via_stages || r.bleg !== r.leg
+    ? " on " + legLabel(r.track, r.bleg) + " (" + fmtMs(r.bms) + "), its best of " + r.boards + " board"
+      + (r.boards === 1 ? "" : "s") : "");
+  return pill(word, r.pos <= 10 ? "warn" : "grey", tip);
+}
+
+function row(r) {
+  const tr = el("tr");
+  tr.dataset.submitted = r.submitted;
+  const ok = el("button", "", "Approve");
+  ok.dataset.act = "seen";
+  ok.dataset.tip = "Looked at: it stays ranked and leaves this list.";
+  const acts = [];
+  if (r.norec) {
+    // a board time with no recording: named by its board row
+    Object.assign(tr.dataset, {map: r.map, track: r.track, leg: r.leg, style: r.style, player: r.player});
+    const no = el("button", "danger", "Reject");
+    no.dataset.act = "rejectrow";
+    no.dataset.tip = "Off the board; the player's next best stands. Undo it in the list below.";
+    acts.push(pill("no recording", "grey", "No recording of this time is filed (or it was dropped): nothing to"
+      + " watch."), " ", ok, " ", no);
+  } else {
+    tr.dataset.rid = r.rid;
+    const open = el("a", "button", "Open");
+    open.href = "/admin/run/" + r.rid;
+    open.target = "_blank";
+    open.rel = "noopener";
+    const no = el("button", "danger", "Reject");
+    no.dataset.act = "reject";
+    no.dataset.tip = "Off the board; the player's next best stands. Clear it on the run page to undo.";
+    acts.push(open, " ", ok, " ", no);
+  }
+  const marks = el("span", "", marksText(r.marks));
+  marks.dataset.tip = r.marks;
+  tr.append(cell(place(r)), el("td", "", r.map), el("td", "", legLabel(r.track, r.leg)), el("td", "", r.style),
+            el("td", "", r.name), el("td", "num mono", fmtMs(r.millis)), el("td", "", fmtDate(r.submitted)),
+            el("td", "reason"), cell(r.norec ? pill("", "") : pill(r.verdict, VERDICT_CLS[r.verdict],
+                                                                   VERDICT_TIP[r.verdict || ""])),
+            cell(...acts));
+  tr.children[7].appendChild(marks);
+  if (r.inev) tr.children[7].append(el("div", "mono muted", r.inev));   // the lobby's input facts
+  return tr;
+}
+
+// P2292: the queue comes in pages of the newest marked board times (a cursor, `before`), each read once, whole and
+// sorted by board place, and shown `limit` rows at a time; an action drops its row here and the page is not read
+// again. A page the read budget ended early carries on in the next one. A recording whose board rows straddle two
+// pages is listed and counted once.
+let items = [], shown = 0, limit = 100, next = null, partial = false, counted = 0, listed = new Set();
+function show() {
+  const tb = document.querySelector("#queue tbody");
+  for (const x of items.slice(shown, shown + limit)) tb.appendChild(row(x));
+  shown = Math.min(items.length, shown + limit);
+  document.getElementById("more").hidden = !(shown < items.length || next);
+  document.getElementById("empty").hidden = counted > 0 || !!next;
+  document.getElementById("summary").textContent = counted + " open" +
+    (next ? (partial ? " so far (the read stopped early; Show more reads on)"
+                     : " in the newest marked board times read; Show more reads older ones") : "");
+}
+async function load(append) {
+  if (append && shown < items.length) { show(); return; }
+  if (append && !next) return;
+  const my = ++seq;
+  const before = append ? next : "";
+  const qs = new URLSearchParams();
+  if (before) qs.set("before", before);
+  if (document.getElementById("unchecked").checked) qs.set("unchecked", "1");
+  let r, j;
+  try {
+    r = await fetch("/admin/api/review?" + qs, {credentials: "same-origin"});
+    if (r.status === 401) { location.href = "/admin/login"; return; }
+    j = await r.json();
+  } catch (e) { toast("could not load the queue: " + e.message, false); return; }
+  if (my !== seq) return;
+  if (j.state === "read_limit") {
+    document.getElementById("summary").textContent = "could not read the queue in one request; try again shortly";
+    return;
+  }
+  if (!j.ok) { toast(j.error || "failed", false); return; }
+  if (!append) { document.querySelector("#queue tbody").replaceChildren(); counted = 0; listed = new Set(); }
+  items = j.rows.filter(x => !(x.rid && listed.has(x.rid)));
+  for (const x of items) if (x.rid) listed.add(x.rid);
+  counted += items.length;
+  shown = 0;
+  limit = j.limit;
+  next = j.next;
+  partial = j.partial;
+  show();
+  if (!j.unchecked && !before) navReview(j.open, j.more);
+}
+
+async function act(tr, action) {
+  const d = tr.dataset;
+  if (action === "reject" && !confirm("Reject replay #" + d.rid + "? It leaves the public board until cleared."))
+    return;
+  if (action === "rejectrow" && !confirm("Reject this time? It leaves the public board and the player's next best"
+                                         + " stands. Undo it in the rejected list."))
+    return;
+  const body = new URLSearchParams({csrf: CSRF, note: "", submitted: d.submitted});
+  if (d.rid) body.set("rid", d.rid);
+  else for (const k of ["map", "track", "leg", "style", "player"]) body.set(k, d[k]);
+  if (action === "reject") body.set("action", "reject");
+  const path = {reject: "/admin/api/review", rejectrow: "/admin/api/review/reject"}[action] || "/admin/api/review/seen";
+  let r, j;
+  try {
+    r = await fetch(path, {method: "POST", body, credentials: "same-origin"});
+  } catch (e) { toast("network error: " + e.message, false); return; }
+  if (r.status === 401) { location.href = "/admin/login"; return; }
+  try { j = await r.json(); } catch (e) { toast("bad reply from surfd", false); return; }
+  toast(j.ok ? j.message : (j.error || "failed"), !!j.ok);
+  if (j.ok) {
+    tr.remove();
+    counted = Math.max(0, counted - 1);
+    navReview();
+    if (action === "rejectrow") loadRejected();
+  }
+}
+
+document.querySelector("#queue tbody").addEventListener("click", ev => {
+  const b = ev.target.closest("button[data-act]");
+  if (b) act(b.closest("tr"), b.dataset.act);
+});
+document.getElementById("more").addEventListener("click", () => load(true));
+document.getElementById("unchecked").addEventListener("change", () => load(false));
+load(false);
+
+async function getJson(path) {
+  const r = await fetch(path, {credentials: "same-origin"});
+  if (r.status === 401) { location.href = "/admin/login"; return null; }
+  if (r.status === 404) return {ok: false, error: "not on this surfd"};
+  return r.json();
+}
+async function loadRejected() {
+  let j;
+  try { j = await getJson("/admin/api/review/rejected"); } catch (e) { j = {ok: false, error: e.message}; }
+  if (!j) return;
+  if (!j.ok) { document.getElementById("xsum").textContent = j.error || "could not load"; return; }
+  const tb = document.querySelector("#rejected tbody");
+  tb.replaceChildren();
+  for (const x of j.rows) {
+    const tr = el("tr");
+    Object.assign(tr.dataset, {map: x.map, track: x.track, leg: x.leg, style: x.style, player: x.player,
+                               submitted: x.submitted});
+    const b = el("button", "", "Undo");
+    b.dataset.undo = "1";
+    b.disabled = !x.kept;
+    b.dataset.tip = x.kept ? "Back on the board if it is still the player's best there, and in the queue again."
+                           : "Not kept any more (the account was banned or unlinked since).";
+    tr.append(el("td", "", x.map), el("td", "", legLabel(x.track, x.leg)), el("td", "", x.style),
+              el("td", "", x.name || x.player), el("td", "num mono", fmtMs(x.millis)), el("td", "", fmtDate(x.at)),
+              el("td", "reason", x.note || ""), cell(b));
+    tb.appendChild(tr);
+  }
+  document.getElementById("xempty").hidden = j.rows.length > 0;
+  document.getElementById("xsum").textContent = j.rows.length + (j.rows.length >= j.limit ? "+ (newest)" : "");
+}
+document.querySelector("#rejected tbody").addEventListener("click", async ev => {
+  const b = ev.target.closest("button[data-undo]");
+  if (!b) return;
+  const d = b.closest("tr").dataset;
+  const body = new URLSearchParams({csrf: CSRF, submitted: d.submitted});
+  for (const k of ["map", "track", "leg", "style", "player"]) body.set(k, d[k]);
+  let j;
+  try {
+    const r = await fetch("/admin/api/review/unreject", {method: "POST", body, credentials: "same-origin"});
+    j = await r.json();
+  } catch (e) { toast("could not undo: " + e.message, false); return; }
+  toast(j.ok ? j.message : (j.error || "failed"), !!j.ok);
+  if (j.ok) { loadRejected(); load(false); }
+});
+loadRejected();
+
+const RACE_NAME = {goldsrc250: "GoldSrc 250", ahop: "Ahop"};
+async function loadRace() {
+  let j;
+  try { j = await getJson("/admin/api/review/race"); } catch (e) { j = {ok: false, error: e.message}; }
+  if (!j) return;
+  if (!j.ok) { document.getElementById("rsum").textContent = j.error || "could not load"; return; }
+  const tb = document.querySelector("#race tbody");
+  tb.replaceChildren();
+  for (const x of j.rows) {
+    const mode = RACE_NAME[x.race] || (String(x.race).startsWith("cs16") ? "CS 1.6" : x.race);
+    const tr = el("tr");
+    tr.append(el("td", "", mode), el("td", "", x.map), el("td", "num", x.pos === 1 ? "WR" : "#" + x.pos),
+              el("td", "", x.name), el("td", "num mono", fmtMs(x.millis)), el("td", "", fmtDate(x.achieved)),
+              el("td", "", String(x.marks).split(" ").map(w => SCORE_WHY[w] || w).join("; ")));
+    tb.appendChild(tr);
+  }
+  document.getElementById("rempty").hidden = j.rows.length > 0;
+  document.getElementById("rsum").textContent = j.rows.length + (j.rows.length >= j.limit ? "+ (newest)" : "");
+}
+
+// surfd tournament_rules.SCORE_WHY
+const SCORE_WHY = {input: "input check", slowclock: "slow motion", nocounts: "cursor-mode input",
+  noclock: "old server clock", nomap: "other copy of the map", noruleset: "no ruleset", nojournal: "no input journal",
+  bank: "map effect left by an earlier attempt", retry: "retry time away estimated", unrec: "part not recorded",
+  startlag: "start packet lag", other: "another reason"};
+async function loadTour() {
+  let j;
+  try {
+    const r = await fetch("/admin/api/review/tournament", {credentials: "same-origin"});
+    if (r.status === 404) { document.getElementById("tsum").textContent = "not on this surfd"; return; }
+    j = await r.json();
+  } catch (e) { document.getElementById("tsum").textContent = "could not load"; return; }
+  if (!j.ok) { document.getElementById("tsum").textContent = j.error || "failed"; return; }
+  const tb = document.querySelector("#tour tbody");
+  tb.replaceChildren();
+  for (const f of j.rows) {
+    const tr = el("tr");
+    tr.dataset.match = f.match;
+    tr.dataset.runid = f.runid;
+    const state = f.void ? pill("void (record)", "down", (f.void_at ? fmtDate(f.void_at) : "")
+                                + (f.void_note ? ": " + f.void_note : ""))
+                         : f.live ? pill("round live", "warn") : pill("counted", "grey");
+    const b = el("button", "danger", "Void");
+    b.dataset.void = "1";
+    b.dataset.tip = "A record only: your note goes on the score. Standings, the settle and the lobby stay as they are.";
+    b.disabled = !!f.void;
+    tr.append(el("td", "", f.match_name + " (" + f.phase + ")"), el("td", "num", f.generation), el("td", "", f.map),
+              el("td", "", f.name), el("td", "num mono", fmtMs(Math.round(f.ticks * 1000 / f.tickrate))),
+              el("td", "", String(f.why).split(" ").map(w => SCORE_WHY[w] || w).join("; ")), cell(state), cell(b));
+    tb.appendChild(tr);
+  }
+  document.getElementById("tempty").hidden = j.rows.length > 0;
+  document.getElementById("tsum").textContent = j.rows.filter(f => !f.void).length + " counted, "
+    + j.rows.filter(f => f.void).length + " void";
+}
+document.querySelector("#tour tbody").addEventListener("click", async ev => {
+  const b = ev.target.closest("button[data-void]");
+  if (!b) return;
+  const tr = b.closest("tr");
+  const note = prompt("Void this tournament score? A record only: standings, the settle and the lobby are not changed."
+                      + " Note for the record:", "");
+  if (note === null) return;
+  const body = new URLSearchParams({csrf: CSRF, match: tr.dataset.match, runid: tr.dataset.runid, note});
+  let j;
+  try {
+    const r = await fetch("/admin/api/tournament/void", {method: "POST", body, credentials: "same-origin"});
+    j = await r.json();
+  } catch (e) { toast("could not void: " + e.message, false); return; }
+  toast(j.ok ? j.message : (j.error || "failed"), !!j.ok);
+  if (j.ok) loadTour();
+});
+loadTour();
+loadRace();     // after SCORE_WHY
+</script>
+</body>
+</html>

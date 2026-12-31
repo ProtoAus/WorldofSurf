@@ -1,0 +1,145 @@
+/* Account cosmetics, never sourced from client userinfo or used for administrative access.
+   Public *kit is roles/outline/party-colour+1/Santa/extra badges/house/can/dunce; old clients read the prefix.
+   Private ownership stays on owner. P1304 capability uses the existing equip command. */
+.float inv_revision, inv_req, inv_deadline, inv_next, inv_proto;
+.float inv_stick_until; // P2445: short lease from validated account inventory only
+.float inv_bat_until, inv_lance_until;  // P2485: the same lease for the bat (19) and lance (20)
+.float inv_rocket_until;                // and the rocket launcher (21), listed only to a lobby that asks with rl=1
+
+float() SV_RocketOpen;          // sv_rocket.qc
+void(entity e) Inv_SVReset =
+{
+	e.inv_req = 0;
+	e.inv_revision = -1;
+	e.inv_next = e.inv_proto = e.inv_stick_until = e.inv_bat_until = e.inv_lance_until = e.inv_rocket_until = 0;
+	forceinfokey(e, "*kit", "");
+	stuffcmd(e, "inventory_clear\n");
+};
+
+void(entity e, float root) Inv_SVApply =
+{
+	local float revision, roles, badges, outline, hat, santa, items, i, row, id, colour, on;
+	local float own1, own2, own3, hatcolour, eq1, eq2, eq3, rewards, bit, can, house, dunce, gear;
+	local string state;
+	if (!root || e.acct_state != 2 || strlen(e.social_token) != 64) return;
+	revision = json_get_float(json_find_object_child(root, "revision"));
+	roles = json_get_float(json_find_object_child(root, "roles"));
+	badges = json_get_float(json_find_object_child(root, "badges"));
+	if (badges < 0 || badges > 24 || badges != floor(badges)) badges = 0;
+	badges = badges & 24;
+	outline = json_get_float(json_find_object_child(root, "outline"));
+	hat = json_get_float(json_find_object_child(root, "hat"));
+	santa = json_get_float(json_find_object_child(root, "santa"));
+	if (revision < 0 || revision > 16777215 || revision != floor(revision) || revision < e.inv_revision) return;
+	if (roles < 1 || roles > 7 || roles != floor(roles) || !(roles & 1)) return;
+	if ((outline != 0 && outline != 1) || hat < 0 || hat > 12 || hat != floor(hat)) return;
+	if (santa != 0 && santa != 1) return;
+	items = json_find_object_child(root, "items");
+	if (json_get_length(items) > 21) return;
+	own1 = own2 = own3 = hatcolour = eq1 = eq2 = eq3 = 0;
+	rewards = can = house = dunce = 0;
+	for (i = 0; i < json_get_length(items); i = i + 1)
+	{
+		row = json_get_child_at_index(items, i);
+		id = json_get_float(json_find_object_child(row, "id"));
+		colour = json_get_float(json_find_object_child(row, "colour"));
+		on = json_get_float(json_find_object_child(row, "equipped"));
+		if ((on != 0 && on != 1) || colour < 0 || colour > 11 || colour != floor(colour)) return;
+		if (id == 1) { if (own1) return; own1 = 1; eq1 = on; }
+		else if (id == 2) { if (own2) return; own2 = 1; hatcolour = colour; eq2 = on; }
+		else if (id == 3) { if (own3 || colour != 0) return; own3 = 1; eq3 = on; }
+		else if (id >= 4 && id <= 21 && id == floor(id) && !colour)
+		{
+			bit = pow(2, id - 4);
+			if (rewards & bit) return;
+			rewards += bit;
+			if (id >= 18)
+			{
+				if (on) return; // Props (stick, bat, lance, rocket), not persistent equipment.
+			}
+			else if (id == 17) dunce = on;
+			else if (id == 11) house = on;
+			else if (on)
+			{
+				if (can) return;
+				can = id;
+			}
+		}
+		else return;
+	}
+	if (outline != eq1 || hat != (eq2 ? hatcolour + 1 : 0) || santa != eq3 || eq2 + eq3 + dunce > 1) return;
+	if (rewards && (!(rewards & 1) || !can)) return;
+	// P2485: a backend that sends `gear` lists the bat itself; before it the stick brought the bat.
+	gear = (json_get_float(json_find_object_child(root, "gear")) == 1);
+	if (!gear && (rewards & 16384)) rewards = rewards | 32768;
+	if (rewards && SV_RocketOpen()) rewards = rewards | 131072;     // P2923: everyone's, so it is in the grid too
+	e.inv_revision = revision;
+	e.inv_stick_until = (rewards & 16384) ? time + 30 : 0;
+	e.inv_bat_until = (rewards & 32768) ? time + 30 : 0;
+	e.inv_lance_until = (rewards & 65536) ? time + 30 : 0;
+	e.inv_rocket_until = (rewards & 131072) ? time + 30 : 0;
+	forceinfokey(e, "*kit", strcat(sprintf("%g %g %g %g %g %g %g", roles, outline, hat, santa, badges, house, can), dunce ? " 1" : ""));
+	state = strcat(sprintf("inventory_state %s %.0f %g %g %g %g",
+	        infokey(e, "*ahash"), revision, roles, own1, own2, hatcolour), sprintf(" %g %g", eq1, eq2));
+	if (e.inv_proto >= 2) state = strcat(state, sprintf(" %g %g", own3, eq3));
+	if (e.inv_proto < 5) rewards = rewards & 16383;
+	else if (e.inv_proto < 6) rewards = rewards & 32767;    // csprogs before P2485 refuse the bat's and lance's bits
+	else if (e.inv_proto < 7) rewards = rewards & 131071;   // and before the rocket launcher, its bit
+	if (e.inv_proto >= 3 && rewards) state = strcat(state, sprintf(" %g %g %g", e.inv_proto == 3 ? (rewards & 8191) : rewards, can, house));
+	if (e.inv_proto >= 4 && rewards) state = strcat(state, sprintf(" %g", dunce));
+	stuffcmd(e, strcat(state, "\n"));
+};
+
+void(entity e, float count) Inv_SVCommand =
+{
+	local float item, on, revision;
+	local string form;
+	// Old servers silently ignore this non-equip shape (count3). New clients
+	// send it only after a verified private state, so pre-spawn commands cannot vanish.
+	if (count == 3)
+	if (!strcmp(argv(1), "cap") && (!strcmp(argv(2), "2") || !strcmp(argv(2), "3") || !strcmp(argv(2), "4") || !strcmp(argv(2), "5") || !strcmp(argv(2), "6") || !strcmp(argv(2), "7")))
+	{
+		if (e.acct_state == 2 && strlen(e.social_token) == 64 && e.inv_proto < stof(argv(2)))
+		{
+			e.inv_proto = stof(argv(2));
+			social_next = 0;
+		}
+		return;
+	}
+	if (count != 4 || e.acct_state != 2 || strlen(e.social_token) != 64) return;
+	if (e.inv_req && time < e.inv_deadline) return;
+	if (time < e.inv_next) return;
+	if (!VM_NumberToken(argv(1)) || !VM_NumberToken(argv(2)) || !VM_NumberToken(argv(3))) return;
+	item = stof(argv(1)); on = stof(argv(2)); revision = stof(argv(3));
+	if (item < 1 || item > 17 || item != floor(item) || (on != 0 && on != 1)) return;
+	if ((item > 3 && e.inv_proto < 3) || (item == 17 && e.inv_proto < 4)) return;
+	if (revision < 0 || revision > 16777215 || revision != floor(revision)) return;
+	e.inv_next = time + 0.25;
+	e.inv_req = Account_NextId();
+	e.inv_deadline = time + 15;
+	form = strcat(Social_Form(), "&token=", e.social_token,
+	              sprintf("&op=equip&inventory_version=5&gear=1&rl=1&item=%g&on=%g&revision=%.0f", item, on, revision));
+	uri_post(strcat(cvar_string("lobby_master"), "/api/social/inventory"), e.inv_req,
+	         "application/x-www-form-urlencoded", form);
+};
+
+float(float reqid, float code, string body) Inv_SVReply =
+{
+	local entity e;
+	local float root, ok;
+	e = findfloat(world, inv_req, reqid);
+	if (!e || !reqid) return FALSE;
+	e.inv_req = 0;
+	if (e.acct_state != 2 || strlen(e.social_token) != 64) return TRUE;
+	root = json_parse(body);
+	ok = json_get_float(json_find_object_child(root, "ok"));
+	if (!code && ok && json_get_float(json_find_object_child(root, "inventory")) == 1)
+		Inv_SVApply(e, root);
+	else
+	{
+		sprint(e, PRINT_HIGH, "Inventory: equipment was not confirmed. Refreshing; please try again.\n");
+		social_next = 0;
+	}
+	if (root) json_free(root);
+	return TRUE;
+};

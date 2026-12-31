@@ -1,0 +1,1201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Replay {{ rid }} · World of Surf admin</title>
+{% include "_admin_style.html" %}
+{% include "_admin_marks.html" %}
+</head>
+<body>
+<header>
+  <!-- sitenav:admin page=runs -->
+  <a class="brand" href="/admin/" aria-label="World of Surf admin">{% include "_admin_brand.html" %}<span class="tag">Admin</span></a>
+  <nav class="nav" aria-label="Admin"><a href="/admin/">Fleet</a><a href="/admin/maps">Maps</a><a href="/admin/runs" aria-current="page">Runs</a><a href="/admin/review">Review <span class="pill warn" id="navreview" hidden></span></a><a href="/admin/top10">Top 10</a><a href="/admin/board">Board</a><a href="/admin/accounts">Accounts</a><a href="/admin/reports">Reports</a><a class="site-link" href="https://proto.bar/worldofsurf/">Site &#8599;</a></nav>
+  <!-- /sitenav -->
+  <span class="spacer"></span>
+  <form method="post" action="/admin/logout" style="margin:0">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit">Sign out</button>
+  </form>
+</header>
+
+<main class="stack">
+  <div><a href="/admin/runs">&larr; All runs</a></div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Replay <span id="title"></span> <span id="public"></span>
+        <span class="muted" style="font-weight:400" id="standing"></span></h2>
+      <div id="explain" class="explain" hidden></div>
+      <dl id="details"><dt>&nbsp;</dt><dd class="empty">loading&hellip;</dd></dl>
+    </div>
+
+    <div class="card">
+      <h2>Review</h2>
+      <div id="review" class="note"></div>
+      <div class="row">
+        <input type="text" id="note" maxlength="200" spellcheck="false"
+               placeholder="note (private, optional)">
+      </div>
+      <div class="row">
+        <button class="primary" data-act="approve">Approve</button>
+        <button class="danger" data-act="reject">Reject</button>
+        <button data-act="clear">Clear</button>
+        <button data-act="recheck">Re-check</button>
+        <button data-act="rank" id="rankbtn" hidden>Rank</button>
+      </div>
+      <p class="note">Approve shows VERIFIED; on a run in the Review queue whose replay check is not a PASS it is the
+        queue's Approve (looked at, it stays ranked). Reject hides the run and the player's
+        next best stands; Clear removes the review. Re-check queues the replay for
+        the next sweep. Rank (a held run: kept off the ranked board) moves it to the ranked board, marked
+        "admin:ranked" beside its reasons.</p>
+
+      <h3>Watch</h3>
+      <div class="row"><a class="button" id="download" href="#">Download .rec</a></div>
+      <div id="watch"></div>
+      <div class="row">
+        <select id="lobby" aria-label="lobby"></select>
+        <button id="send">Send lobby to this map</button>
+      </div>
+      <p class="note" id="lobbynote"></p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Path <span class="muted" style="font-weight:400" id="pathinfo"></span></h2>
+    <canvas id="path"></canvas>
+    <div class="legend" id="pathlegend"></div>
+    <div class="row">
+      <button id="playbtn" disabled>&#9658; Play</button>
+      <input type="range" id="scrub" min="0" max="1000" value="0" step="1"
+             aria-label="Position in the run" disabled>
+      <select id="playrate" aria-label="Playback speed">
+        <option value="0.25">&frac14;&times;</option>
+        <option value="0.5">&frac12;&times;</option>
+        <option value="1" selected>1&times;</option>
+        <option value="2">2&times;</option>
+        <option value="4">4&times;</option>
+      </select>
+    </div>
+    <h3>Speed</h3>
+    <canvas id="speed"></canvas>
+    <div class="legend" id="speedlegend"></div>
+    <ul class="note" id="notes"></ul>
+  </div>
+
+  <details class="card" id="verdcard">
+    <summary>Verdicts <span class="sum" id="verdsum"></span></summary>
+    <div class="scroll">
+      <table id="verdicts"><thead><tr>
+        <th class="num">id</th><th>verdict</th><th>at</th><th class="num">ticks</th>
+        <th>engine</th><th>progs</th><th>reason</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+    <p class="note">Each row is one attempt by the server's replay checker (newest first). Grey rows predate the
+      replay's current submission and no longer count. The plain-English line comes first; the checker's own words
+      are under it.</p>
+  </details>
+
+  <details class="card" id="rcptcard" hidden>
+    <summary>Receipt <span class="sum" id="rcptsum"></span></summary>
+    <dl id="rcpt"></dl>
+    <p class="note">The signature says a key made the statement and the digest says the
+      file beside it is the one the statement was about; neither says the player is
+      honest. What the key means for this player is in the Key card.</p>
+  </details>
+
+  <details class="card" id="simcard">
+    <summary>Stored similarity observations</summary>
+    <div id="similarity"></div>
+    <p class="note">Historical store-only measurements, not a gate or accusation.
+      Sources are not byte-bound here; no current-file guarantee or complete pair
+      coverage is claimed. A skipped or missing comparison is not a low score.</p>
+  </details>
+
+  <details class="card" id="keycard" hidden>
+    <summary>Key <span class="sum" id="keysum"></span></summary>
+    <dl id="keyinfo"></dl>
+    <p class="note">First key wins: a player's first signing key is theirs. <b>new</b> is
+      another key for this player, <b>shared</b> a key that first signed for someone else,
+      <b>unsigned</b> a run with no signed receipt from a player who has signed before.
+      A shared machine and a reinstall look the same as an impostor, so this is shown here
+      and nowhere else. Accepting a key clears it for good; accepting unsigned runs covers
+      only those submitted so far. &ldquo;Not this player's key&rdquo; keeps the flag and
+      hands the first-key slot to the player's next key &mdash; use it on an impostor's key,
+      at the run that set it. Whether a player cheats is the run review's call, not this
+      card's.</p>
+  </details>
+
+  <details class="card" id="headcard">
+    <summary>Recording header <span class="sum" id="headsum"></span></summary>
+    <dl id="head"><dt>&nbsp;</dt><dd class="empty">loading&hellip;</dd></dl>
+  </details>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const RID = {{ rid | tojson }};
+const CSRF = {{ csrf | tojson }};
+const TIERS = {{ tiers | tojson }};
+const HAVE_RCON = {{ have_rcon | tojson }};
+const MAPNAME = /^[a-z0-9_]{1,63}$/;          // admin.MAPNAME, the lobby map control's rule
+const HEAD_KEYS = ["map", "track", "leg", "startseg", "tickrate", "movetickrate",
+  "clock", "owner", "runid", "mapcrc", "zonesrc", "zonecrc", "zonerule", "instart",
+  "startjit", "flags", "inprof", "plat"];
+const TRACE_KEYS = ["trisoup", "rotboxes", "portalcsg"];   // the pin's trace cvars
+const VERDICT_CLS = {PASS: "up", HOLD: "warn", ERROR: "down"};
+const DECISION_CLS = {approve: "up", reject: "down"};
+const PUBLIC_CLS = {verified: "up", hidden: "down", held: "grey", marked: "warn"};
+// P1820: what each badge means, for the shared tooltip (_admin_style.html).
+const VERDICT_TIP = {
+  PASS: "The replay checker re-ran every input and got the same run and time. Shows as VERIFIED on the site.",
+  HOLD: "The replay ran but did not match the recording. Needs a human look: watch it, then Approve or Reject.",
+  REFUSE: "The checker could not replay this kind of run (retry, a save, a park, spectating, an old build...). It is not a judgement; the run stays on the board unverified.",
+  ERROR: "The checker failed on the file and printed no verdict; the sweep tries again."};
+const PUBLIC_TIP = {
+  verified: "Shown with the VERIFIED badge on the site (a replay pass or your approval).",
+  plain: "Shown on the site without a badge: not verified yet, or the checker could not replay it.",
+  hidden: "Hidden from the site by your Reject; the player's next best time stands.",
+  held: "Not on the site: held off the ranked board (no journal, an unlinked account, or posted before P2292). Rank moves it.",
+  marked: "On the board; its marks put it in the Review queue (admin only). Approve here or there keeps it ranked, Reject here or there takes it off."};
+const MARK_COLOUR = {cp: "#7fe0a0", stage: "#ffd79a", stagestart: "#ffd79a",
+  split: "#9dc0ff", resume: "#ff9d9d", retry: "#ff9d9d", restart: "#ff9d9d",
+  ghost: "#c59dff", warp: "#ffae57", portal: "#d38cff", spec: "#5fd3e0"};
+const SPEED_LINES = ["cp", "stage", "stagestart", "split", "resume", "retry", "restart", "ghost", "spec"];
+// P1603: surfd.py PLAT_* (replays.plat), the run's platform mark; ranks either way. 0 is also
+// every row before P1603, so it claims nothing; any mark above 0 is unverified.
+const PLAT_WORDS = {0: "none", 1: "Linux: not mouse verified"};
+function platWord(p) {
+  return Number(p) > 0 ? (PLAT_WORDS[p] || "not mouse verified (mark " + p + ")") : PLAT_WORDS[0];
+}
+// surfd.py TF_MULTISESSION / TF_SPEC: markers on a run that still ranks.
+// sh_defs.qc FS_CertWhy, worst first (Patch 840): why a run is not ranked.
+const CERT_WORDS = [[524288, "slow clock"], [512, "no journal"], [1024, "no ruleset"],
+  [2048, "input mode"], [4096, "other map"], [8192, "old clock"], [65536, "input counts"]];
+const FLAG_WORDS = [[16384, "multi-session"], [32768, "spectated"],
+  [8388608, "inherited effect"]].concat(CERT_WORDS);
+let RUN = null, PLOT = null;
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = String(text);
+  return e;
+}
+function pill(word, cls) { return word ? el("span", "pill " + (cls || ""), word) : el("span", "muted", "none"); }
+function toast(msg, ok) {
+  const d = el("div", ok ? "ok" : "bad", msg);
+  document.getElementById("toast").appendChild(d);
+  setTimeout(() => d.remove(), ok ? 4000 : 9000);
+}
+function fmtMs(ms) {
+  if (!(ms >= 0)) return "-";
+  ms = Math.round(ms);
+  const m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60;
+  return m + ":" + String(s).padStart(2, "0") + "." + String(ms % 1000).padStart(3, "0");
+}
+function fmtDate(t) {
+  return t > 0 ? new Date(t * 1000).toLocaleString([], {dateStyle: "medium", timeStyle: "medium"}) : "-";
+}
+function legLabel(r) {
+  if (r.track <= 0) return r.leg <= 0 ? "Main" : "Stage " + r.leg;
+  return "Bonus " + r.track + (r.leg > 0 ? " / Stage " + r.leg : "");
+}
+function dlRow(dl, key, value) {
+  dl.appendChild(el("dt", "", key));
+  const dd = el("dd");
+  if (value instanceof Node) dd.appendChild(value);
+  else dd.textContent = value == null || value === "" ? "-" : String(value);
+  dl.appendChild(dd);
+}
+function span(cls, text) { return el("span", cls, text); }
+// A closed disclosure still has to say whether it matters, so its summary
+// carries the state. `flagged` only ever RAISES `open`: loadRun() re-renders
+// after every decision and must not shut a card the operator opened.
+function summarise(id, flagged, ...parts) {
+  const box = document.getElementById(id);
+  box.replaceChildren(...parts.filter(p => p != null)
+    .map(p => p instanceof Node ? p : el("span", "", p)));
+  if (flagged) box.closest("details").open = true;
+}
+function frag(...parts) {
+  const f = document.createDocumentFragment();
+  for (const p of parts) f.append(p instanceof Node ? p : String(p));
+  return f;
+}
+
+async function getJSON(url) {
+  let r;
+  try { r = await fetch(url, {credentials: "same-origin"}); }
+  catch (e) { return {ok: false, error: "network error: " + e.message}; }
+  if (r.status === 401) { location.href = "/admin/login"; return {ok: false, error: "logged out"}; }
+  try { return await r.json(); } catch (e) { return {ok: false, error: "bad reply (" + r.status + ")"}; }
+}
+async function post(path, fields, onReply) {
+  const body = new URLSearchParams(Object.assign({csrf: CSRF}, fields));
+  let r, j;
+  try {
+    r = await fetch(path, {method: "POST", body, credentials: "same-origin"});
+  } catch (e) { toast("network error: " + e.message, false); return false; }
+  if (r.status === 401) { location.href = "/admin/login"; return false; }
+  try { j = await r.json(); } catch (e) { toast("bad reply from surfd", false); return false; }
+  if (j.ok && onReply) onReply(j.message);
+  toast(j.ok ? (typeof j.message === "string" ? j.message : "done") : (j.error || "failed"), !!j.ok);
+  return !!j.ok;
+}
+
+// ---- the run, its review and its verdicts ----------------------------------
+
+function renderReceiptAssociations(c, put) {
+  const a = c.associations || {state: "not_checked"};
+  const players = c.players || [], keys = c.keys || [];
+  const result = {shared: false, manykeys: false, playerCount: "", keyCount: ""};
+  if (a.state !== "ok") {
+    const why = a.state === "read_limit" ? "SQL work limit; associations not measured"
+      : a.state === "missing" ? "table not present" : "not checked";
+    put("key associations", el("span", "muted", "unavailable (" + why + ")"));
+    return result;
+  }
+  const said = x => x.decision ? ", " + x.decision + "ed" : "";
+  const partial = more => more ? " (showing first " + a.limit + "; more available)" : "";
+  result.shared = players.length > 1;
+  result.manykeys = keys.length > 1;
+  result.playerCount = String(players.length) + (a.players_more ? "+" : "");
+  result.keyCount = String(keys.length) + (a.keys_more ? "+" : "");
+  if (result.shared) put("this key has signed for",
+    el("span", "reason", players.map(p => p.player + " (" + p.runs + said(p) + ")").join(", ")
+       + partial(a.players_more)));
+  if (result.manykeys) put("this player has signed with",
+    el("span", "reason", result.keyCount + " keys: "
+       + keys.map(k => String(k.pub).slice(0, 8) + "\u2026 (" + k.runs + said(k) + ")").join(", ")
+       + partial(a.keys_more)));
+  return result;
+}
+// explain = j.verdict_explanation: the verdict the top box states, which can sit outside the shown window (P1876).
+function renderVerdictSummary(verdicts, history, explain) {
+  const cur = verdicts.filter(v => v.current), stale = verdicts.length - cur.length;
+  const partial = history && history.more;
+  const tail = partial ? " shown; older attempts omitted (limit " + history.limit + ")" : "";
+  if (!verdicts.length) {
+    summarise("verdsum", false, el("span", "muted", "not verified yet"));
+  } else if (cur.length || (explain && partial)) {
+    const v = explain ? explain.verdict : cur[0].verdict;
+    const outside = explain && partial && !cur.some(r => r.verdict === explain.verdict);
+    summarise("verdsum", v !== "PASS", pill(v, VERDICT_CLS[v]),
+              cur.length + " current" + (stale ? ", " + stale + " stale" : "") + tail +
+              (outside ? "; the current " + v + " is older than the " + history.limit + " shown" : ""));
+  } else {
+    summarise("verdsum", true, pill(verdicts[0].verdict),
+              "lapsed \u2014 " + (partial ? "" : "all ") + stale +
+              " predate this submission" + tail);
+  }
+}
+// The current verdict in plain words, above the details (P1820).
+function renderExplain(cur) {
+  const box = document.getElementById("explain");
+  box.replaceChildren();
+  box.className = "explain";
+  if (!cur || !cur.why) {
+    box.hidden = false;
+    box.append(el("b", "", "Not checked yet"), el("p", "", "The replay checker has not looked at this submission yet; the next sweep will."));
+    return;
+  }
+  box.hidden = false;
+  box.classList.add("look" + cur.why.look);
+  const head = el("b");
+  head.append(pill(cur.verdict, VERDICT_CLS[cur.verdict]), " " + cur.why.short);
+  box.append(head, el("p", "", cur.why.text),
+             el("div", "raw", "Checker said: " + (cur.reason || "-")));
+}
+// P1923: a VALID receipt's stored reason is only ever the address join's note (sweep.read_receipt): signed and
+// joined, but the address is one the client cannot prove -- amber, not green.
+function rcptLook(verdict, reason) {
+  if (verdict === "VALID" && reason) return {word: "address unmeasured", cls: "warn"};
+  return {word: verdict, cls: {VALID: "up", FAULT: "down"}[verdict]};
+}
+function renderRun(j) {
+  const r = j.run;
+  document.getElementById("title").textContent = "#" + r.id;
+  const pub = pill(j.public, PUBLIC_CLS[j.public]);
+  pub.dataset.tip = PUBLIC_TIP[j.public] || "";
+  document.getElementById("public").replaceChildren(pub);
+  renderExplain(j.verdict_explanation);
+  const st = j.standing, stages = [];
+  if (st.stages) stages.push(st.stages + " stage time" + (st.stages === 1 ? "" : "s") + " on the boards");
+  if (st.stages_hidden) stages.push(st.stages_hidden + " hidden by the reject");
+  if (st.stages_aside) stages.push(st.stages_aside + " set aside by a restored better time");
+  if (!st.stages_linked) stages.push("no runid, so its stage times cannot be linked or hidden");
+  document.getElementById("standing").textContent =
+    (st.on_board ? "#" + st.rank + " of " + st.of
+                 : st.held ? "held: on no public board" + (st.rank ? ", would be #" + st.rank + " of " + st.of
+                                                                   + " on the ranked board" : "")
+                 : r.kind === "evidence" ? "stage evidence" : "not on the board") +
+    (stages.length ? " \u2014 " + stages.join(", ") : "") +
+    (j.review_seen ? " \u2014 looked at in the Review queue " + fmtDate(j.review_seen.at)
+                     + (j.review_seen.note ? " (" + j.review_seen.note + ")" : "") : "");
+
+  const dl = document.getElementById("details");
+  dl.replaceChildren();
+  dlRow(dl, "map", r.map_dir === r.map ? r.map : r.map_dir + " (key " + r.map + ")");
+  dlRow(dl, "leg", legLabel(r) + " (" + r.legdir + ")");
+  dlRow(dl, "board", r.kind === "evidence" ? "none: the recording behind stage times"
+                                             : tierText(r.tier) + " / " + r.style);
+  dlRow(dl, "name", r.name);
+  dlRow(dl, "player", span("mono", r.player));
+  dlRow(dl, "time", fmtMs(r.millis) + " \u2014 " + r.ticks + " ticks at " + r.tickrate + " Hz");
+  const words = FLAG_WORDS.filter(([bit]) => Number(r.flags) & bit).map(([, w]) => w);
+  dlRow(dl, "flags", frag(r.flags + " (0x" + Number(r.flags).toString(16) + ")",
+        ...words.map(w => frag(" ", pill(w, "info")))));
+  if (r.plat !== undefined) dlRow(dl, "platform", platWord(r.plat));
+  if (r.pad) dlRow(dl, "controller", "used (display tag only)");   // P1694
+  if (r.oldgame) dlRow(dl, "game", "too old to count scripts or controller use: unchecked (display tag only)");   // P1710
+  if (r.marks) dlRow(dl, "marks", frag(span("mono", r.marks), " \u2014 ", marksText(r.marks)));   // P2177
+  else if (r.marks_file) dlRow(dl, "marks", frag(span("mono", r.marks_file), " \u2014 ", marksText(r.marks_file),
+    " (from its file: first failure only, no mid-run detail before P2175)"));
+  if (r.inev) dlRow(dl, "input facts", span("mono", r.inev));   // P2292: the lobby's `inev`, admin-only
+  document.getElementById("rankbtn").hidden = !(r.kind === "run" && r.tier === "community" && r.style !== "tas");
+  document.querySelector('button[data-act="approve"]').dataset.tip = j.approve_seen   // P2292
+    ? "The Review queue's Approve: looked at, it stays ranked." : "Shows VERIFIED on the site.";
+  dlRow(dl, "node", r.node);
+  dlRow(dl, "submitted", fmtDate(r.submitted));
+  dlRow(dl, "file", frag(span("mono", r.leaf), r.file ? "" : " \u2014 not on this node"));
+  dlRow(dl, "bytes", (r.bytes >= 0 ? r.bytes : "unknown") + (r.truncated ? " (truncated)" : ""));
+  dlRow(dl, "sweep", (r.checked ? "checked" : r.pending ? "pending" : "stopped after repeated ERRORs") +
+        ", last attempt " + fmtDate(r.seen) +
+        (r.recheck_at > 0 ? ", re-check asked " + fmtDate(r.recheck_at) : ""));
+
+  const rv = document.getElementById("review");
+  rv.replaceChildren();
+  if (j.review) {
+    rv.append(pill(j.review.decision, DECISION_CLS[j.review.decision]), " ",
+              fmtDate(j.review.at),
+              j.review.current ? "" : " \u2014 lapsed: before the current submission");
+    if (j.review.note) rv.append(el("div", "reason", j.review.note));
+  } else {
+    rv.textContent = "No review.";
+  }
+
+  const tb = document.querySelector("#verdicts tbody");
+  tb.replaceChildren();
+  const FIRST = 20;   // P1876: 200 rows were a 14,684 px table
+  for (const [i, v] of j.verdicts.entries()) {
+    const tr = el("tr", v.current ? "" : "stale");
+    if (i >= FIRST) { tr.hidden = true; tr.dataset.more = "1"; }
+    const vp = pill(v.verdict, v.current ? VERDICT_CLS[v.verdict] : "");
+    vp.dataset.tip = VERDICT_TIP[v.verdict] || "";
+    const vc = el("td"); vc.appendChild(vp);
+    const eng = el("td", "mono", String(v.engine).slice(0, 10)); eng.title = v.engine;
+    const prg = el("td", "mono", String(v.progs).slice(0, 10)); prg.title = v.progs;
+    const reason = el("td", "reason");
+    if (v.why) {
+      const head = el("div", "why look" + v.why.look, v.why.short);
+      head.dataset.tip = v.why.text;
+      reason.append(head);
+    }
+    reason.append(el("div", v.why ? "muted mono" : "", v.reason));
+    // The engine's mouse-count observation (Patch 1613): stored by newer verifiers only.
+    const c = v.counts_metrics;
+    let countsText = "Mouse-count check: not stored for this attempt";
+    if (c && c.state === "no_records") countsText = "Mouse-count check: no mouse records to compare (unmeasured)";
+    else if (c) countsText = "Mouse-count check: " + c.records + " records, " + c.disagree + " disagree" +
+      (c.first_row !== undefined ? ", first at row " + c.first_row : "") + " (observation only)";
+    const counts = el("div", "muted", countsText);
+    counts.dataset.tip = "Compares the mouse counts the device sent with what the view read. An observation, not a verdict; older attempts did not store it.";
+    reason.append(counts);
+    tr.append(el("td", "num mono", v.id), vc, el("td", "nowrap", fmtDate(v.at)),
+              el("td", "num mono", v.ticks), eng, prg, reason);
+    tb.appendChild(tr);
+  }
+  if (!j.verdicts.length) {
+    const tr = el("tr"), td = el("td", "empty", "not verified yet");
+    td.colSpan = 7; tr.appendChild(td); tb.appendChild(tr);
+  } else if (j.verdicts.length > FIRST) {
+    const tr = el("tr"), td = el("td"), btn = el("button", "", "Show all " + j.verdicts.length + " attempts");
+    btn.type = "button";
+    btn.addEventListener("click", () => { tb.querySelectorAll("tr[data-more]").forEach(r => { r.hidden = false; }); tr.remove(); });
+    td.colSpan = 7; td.appendChild(btn); tr.appendChild(td); tb.appendChild(tr);
+  }
+  renderVerdictSummary(j.verdicts, j.verdict_history, j.verdict_explanation);
+
+  const ANG_CLS = {OK: "up", BLIND: "warn", FAULT: "down"};
+  // BLIND: no fault, but frames the identity could not attribute (teleports
+  // among them) or nothing it could judge.  PENDING: a signed journal not yet here.
+  const JRN_CLS = {OK: "up", FAULT: "down", BLIND: "warn", ABSENT: "muted", PENDING: "muted"};
+  const card = document.getElementById("rcptcard");
+  const rdl = document.getElementById("rcpt");
+  rdl.replaceChildren();
+  card.hidden = !j.receipt;
+  if (j.receipt) {
+    const c = j.receipt;
+    const put = (k, node) => { rdl.append(el("dt", "", k)); const d = el("dd"); d.append(node); rdl.append(d); };
+    if (c.other_finish != null)
+      put("covers", pill("another finish (" + c.other_finish + " ticks)", "warn",
+                         "a save-load after a finish keeps the run id; this run has no receipt of its own and " +
+                         "everything below describes the other finish"));
+    const look = rcptLook(c.verdict, c.reason);
+    put("signature", pill(look.word, look.cls));
+    put("reread binding", el("span", "muted", c.identity_bound
+      ? "bound to captured receipt metadata"
+      : "unknown (legacy observation; automatic rereads deferred)"));
+    // "not checked" and "checked and agreed" are different facts, and so is
+    // "checked and could not have disagreed" -- see reccheck's BLIND.
+    put("angles", c.angles ? pill(c.angles, ANG_CLS[c.angles])
+                           : el("span", "muted", "not checked by this sweep"));
+    if (c.angles) put("angles says", c.angles_reason
+      ? el("span", "reason", c.angles_reason)
+      : el("span", "muted", "detail unavailable (historical observation)"));
+    // "NOT CHECKED" AND "NO JOURNAL HERE" ARE DIFFERENT FACTS, and the wording
+    // has to say which: ABSENT is the normal case on a lobby today, because
+    // run_evidence_ul 1 uploads the .view only, so a reader who saw one grey pill
+    // for both would learn nothing about whether the fleet is collecting journals
+    // at all.  A FAULT here does NOT escalate the summary below -- the signature
+    // still verified, and this is a finding about the run's contents, not about
+    // the receipt.
+    put("journal", c.journal ? pill(c.journal, JRN_CLS[c.journal] || "warn")
+                             : el("span", "muted", "not checked by this sweep"));
+    if (c.journal_reason) put("journal says", el("span", "reason", c.journal_reason));
+    if (c.journal_metrics) {
+      const panel = el("details");
+      panel.append(el("summary", "", "Stored measurements (v1; observations, not policy)"));
+      const metrics = el("dl");
+      const labels = {view_records: "view records (frame opportunities)",
+        identity_judged: "union judged frames", identity_yaw_judged: "yaw judged frames",
+        identity_pitch_judged: "pitch judged frames", join_windows: "counts-join windows",
+        join_checked: "counts-join checked windows",
+        touchpad: "accepted touchpad reports (journal span)",
+        legacy_presses: "uncorroborated legacy mouse presses (NOTE only)",
+        legacy_keys: "uncorroborated legacy key presses (NOTE only)",
+        kbd_nohandle: "handle-less keyboard reports",
+        kbdobserve: "key observer at begin (-1 unavailable; 0 off; 1 on)",
+        kbdobserve_changes: "key observer changes",
+        legacy_keys_partial: "partial key observation"};
+      for (const [name, value] of Object.entries(c.journal_metrics.metrics).sort()) {
+        const text = typeof value === "object"
+          ? Object.entries(value).sort().map(([k, v]) => k + ": " + v).join(", ") || "none"
+          : String(value);
+        metrics.append(el("dt", "", labels[name] || name.replaceAll("_", " ")),
+                       el("dd", "mono", text));
+      }
+      if (!Object.prototype.hasOwnProperty.call(c.journal_metrics.metrics, "touchpad"))
+        metrics.append(el("dt", "", labels.touchpad),
+                       el("dd", "muted", "unavailable (not in stored snapshot)"));
+      for (const name of ["legacy_keys", "kbd_nohandle", "legacy_presses"])
+        if (!Object.prototype.hasOwnProperty.call(c.journal_metrics.metrics, name))
+          metrics.append(el("dt", "", labels[name]),
+                         el("dd", "muted", "unavailable (not in stored snapshot)"));
+      if (c.journal_metrics.metrics.legacy_keys_partial === true)
+        panel.append(el("p", "muted", "Partial keyboard observation; any reported key counts cover observed spans only."));
+      panel.append(el("p", "muted", "Uncorroborated input is a diagnostic, not proof of cheating."));
+      if (!Object.keys(c.journal_metrics.metrics).length)
+        panel.append(el("span", "muted", "reader ran; no numeric measurements available"));
+      panel.append(metrics);
+      put("journal metrics", panel);
+    } else {
+      put("journal metrics", el("span", "muted", "unavailable (no stored metric snapshot)"));
+    }
+    const key = el("span", "mono", String(c.pub).slice(0, 16) + "\u2026");
+    key.title = c.pub;
+    put("key", key);
+    if (c.reason) put("reason", el("span", "reason", c.reason));
+    // P1873: a host-integrity note, not a finding about the run; the row above is unchanged.
+    if (c.replaced && c.replaced.length) {
+      const box = el("div");
+      for (const n of c.replaced)
+        box.append(el("div", "reason", n.source + " (" + n.file + ") at " + n.at + ": " + n.outcome));
+      put("Evidence file replaced after it was checked (server-side)", box);
+    }
+    put("read", el("span", "nowrap", fmtDate(c.at)));
+    const associations = renderReceiptAssociations(c, put);
+    const {shared, manykeys} = associations;
+    summarise("rcptsum", c.verdict !== "VALID" || c.angles === "FAULT" || shared,
+              pill(look.word, look.cls),
+              c.angles ? pill("angles " + c.angles, ANG_CLS[c.angles])
+                       : el("span", "muted", "angles unchecked"),
+              shared ? pill(associations.playerCount + " players on this key", "warn") : null,
+              manykeys ? pill(associations.keyCount + " keys for this player", "info") : null);
+  }
+  renderKey(j);
+  renderSimilarity(j.similarity);
+
+  const dlink = document.getElementById("download");
+  dlink.href = j.download;
+  dlink.hidden = !r.file;
+  const watch = document.getElementById("watch");
+  watch.replaceChildren();
+  for (const cmd of j.watch) {
+    const row = el("div", "row");
+    const input = el("input");
+    input.type = "text"; input.readOnly = true; input.value = cmd;
+    input.className = "mono";
+    const b = el("button", "", "Copy");
+    b.addEventListener("click", () => copy(input));
+    row.append(input, b);
+    watch.appendChild(row);
+  }
+
+  const send = document.getElementById("send"), note = document.getElementById("lobbynote");
+  const okName = MAPNAME.test(r.map_dir);
+  send.disabled = !okName || !HAVE_RCON || !TIERS.length;
+  note.textContent = !okName
+    ? "The lobby map control takes lowercase names only; this map is " + r.map_dir + "."
+    : (!HAVE_RCON ? "SURFD_RCON_PASSWORD is not configured, so lobby controls are unavailable."
+                  : "Changes the chosen lobby's map now; players on it move with it.");
+}
+
+// Patch 422: first key wins, and the owner's word on this run's (key, player) pair.
+function runLink(id) {
+  const a = el("a", "", "#" + id);
+  a.href = "/admin/run/" + id;
+  return a;
+}
+// The state word the summary and the card's own row both read from.
+function keyState(k) {
+  return k.key_flag ? pill("key " + k.key_flag, k.key_flag === "rejected" ? "down" : "warn")
+       : k.key_decision === "accept" ? pill("accepted", "up")
+       : k.key_pub ? pill("first key", "up")
+       : el("span", "muted", "unsigned" + (k.why ? " \u2014 " + k.why : ""));
+}
+function renderSimilarity(value) {
+  const box = document.getElementById("similarity");
+  box.replaceChildren();
+  if (!value || !value.available) {
+    box.append(el("p", "muted", value && value.state === "read_limit"
+      ? "stored similarity unavailable (SQL work limit; no partial observations shown)"
+      : "stored similarity unavailable (table not present)"));
+    return;
+  }
+  if (!value.pairs.length) {
+    box.append(el("p", "muted", "no stored pairs; collector availability and eligibility not assessed here"));
+    return;
+  }
+  box.append(el("p", "muted", "Showing " + value.pairs.length + " stored pairs" +
+    (value.more ? "; more observations exist beyond this bounded view" : "")));
+  const identities = {same: "same identity", cross: "cross identity", unknown: "identity unknown"};
+  const labels = {match: "agreement fraction (compared rows)", cover: "exact prefix fraction (longer run)",
+    prefix: "exact prefix rows", offset: "alignment offset (rows)", compared: "rows compared",
+    moves_a: "A moves", moves_b: "B moves", tick_a: "A tick rate (Hz)", tick_b: "B tick rate (Hz)"};
+  for (const pair of value.pairs) {
+    const panel = el("details");
+    const other = String(pair.a_id) === String(RID) ? pair.b_id : pair.a_id;
+    panel.append(el("summary", "", pair.verdict + " — run #" + other + " — " + identities[pair.identity] +
+      " — observed " + fmtDate(pair.at)));
+    const links = el("p");
+    for (const [name, id] of [["A", pair.a_id], ["B", pair.b_id]]) {
+      const link = el("a", "", name + " run #" + id);
+      link.href = "/admin/run/" + id;
+      links.append(link, " ");
+    }
+    panel.append(links);
+    if (pair.reason) panel.append(el("p", "reason", pair.reason));
+    if (pair.metrics) {
+      const dl = el("dl");
+      for (const [key, label] of Object.entries(labels))
+        dl.append(el("dt", "", label), el("dd", "mono", String(pair.metrics[key])));
+      dl.append(el("dt", "", "Aligned turn-step agreement"), el("dd", "mono", pair.yaw
+        ? pair.yaw.agree + " / " + pair.yaw.turning + " turning steps"
+        : "Unavailable"));
+      panel.append(dl);
+    } else {
+      panel.append(el("p", "muted", "comparison measurement unavailable (skip or unmeasured opportunities)"));
+    }
+    if (pair.sources) {
+      panel.append(el("p", "muted", "Source bytes captured for this historical comparison; current files and authenticity not assessed."));
+      const dl = el("dl");
+      for (const [side, name] of [["a", "A"], ["b", "B"]]) {
+        const source = pair.sources[side];
+        dl.append(el("dt", "", name + " SHA-256"), el("dd", "mono", source.sha256),
+                  el("dt", "", name + " source bytes"), el("dd", "mono", String(source.bytes)));
+      }
+      panel.append(dl);
+      const current = el("p", "muted", "No current-file check requested. Historical measurements remain unchanged.");
+      const check = el("button", "", "Check current files (this pair)");
+      check.type = "button";
+      check.onclick = async () => {
+        check.disabled = true;
+        current.textContent = "Checking existing files within the source budget...";
+        try {
+          const ok = await post("/admin/api/run/" + RID + "/sources", {pair: String(pair.id)}, result => {
+            current.textContent = currentSourceText(result);
+          });
+          if (!ok) current.textContent = "Current-file check unavailable (request refused or failed).";
+        } finally { check.disabled = false; }
+      };
+      panel.append(check, current);
+    } else {
+      panel.append(el("p", "muted", pair.source_state === "legacy_unbound"
+        ? "source-byte provenance unavailable (legacy/unbound observation)"
+        : "source-byte provenance unavailable (invalid or unmeasured capture)"));
+    }
+    box.append(panel);
+  }
+}
+
+function currentSourceText(result) {
+  const labels = {matches: "read bytes match the historical buffer", differs: "read bytes differ from the historical buffer", unavailable: "unavailable (not a match)"};
+  if (!result || !labels[result.a] || !labels[result.b]) return "Current-file check unavailable.";
+  return "Requested current-file consistency check at " + fmtDate(result.at) +
+    ": A " + labels[result.a] + "; B " + labels[result.b] +
+    ". Historical measurements unchanged; not authenticity, a verdict or a coherent global instant.";
+}
+
+function renderKey(j) {
+  const k = j.key, card = document.getElementById("keycard"), dl = document.getElementById("keyinfo");
+  dl.replaceChildren();
+  card.hidden = !(k && (k.key_pub || k.key_flag || k.first_pub || k.why || k.key_decision));
+  if (card.hidden) return;
+  const put = (name, node) => { dl.append(el("dt", "", name)); const d = el("dd"); d.append(node); dl.append(d); };
+  const short = pub => String(pub).slice(0, 8) + "\u2026";
+  put("state", keyState(k));
+  summarise("keysum", !!k.key_flag, keyState(k));
+  if (k.key_pub) put("this run's key", span("mono", short(k.key_pub)));
+  if (k.first_pub && k.first_pub !== k.key_pub)
+    put("player's first key", frag(span("mono", short(k.first_pub)), " \u2014 set by ", runLink(k.first_rid)));
+  if (k.key_pub && k.first_player && k.first_player !== j.run.player)
+    put("key first signed for", frag(span("mono", k.first_player), " \u2014 ", runLink(k.first_player_rid)));
+  if (!k.key_pub)
+    put("receipts read through", k.receipts_through ? fmtDate(k.receipts_through)
+        : el("span", "muted", "no complete pass yet \u2014 unsigned runs are not judged"));
+  if (!(k.key_pub || k.key_flag || k.key_decision)) return;
+  const pub = k.key_pub || "";
+  const row = el("div", "row");
+  for (const [act, label] of [["accept", pub ? "Accept key for this player" : "Accept these unsigned runs"],
+                              ["reject", pub ? "Not this player's key" : "Reject"],
+                              ["clear", "Clear decision"]]) {
+    // An accepted ('', P) covers only runs before it, so a later unsigned run
+    // still needs its Accept.
+    const covered = act === k.key_decision && !(pub === "" && k.key_flag === "unsigned");
+    if (covered || (act === "clear" && !k.key_decision)) continue;
+    const b = el("button", act === "reject" ? "danger" : "", label);
+    b.addEventListener("click", async () => {
+      if (await post("/admin/api/keydecision",
+                     {rid: String(RID), action: act, pub, submitted: String(j.run.submitted)}))
+        loadRun();
+    });
+    row.append(b);
+  }
+  put("decision", row);
+}
+
+async function copy(input) {
+  try { await navigator.clipboard.writeText(input.value); toast("copied", true); }
+  catch (e) { input.select(); toast("selected: press Ctrl+C", true); }
+}
+
+async function loadRun() {
+  const j = await getJSON("/admin/api/run/" + RID);
+  if (!j.ok) {
+    const dl = document.getElementById("details");
+    dl.replaceChildren(el("dt", "", "error"), el("dd", "", j.error || "failed"));
+    return;
+  }
+  RUN = j;
+  renderRun(j);
+}
+
+// ---- the recording: path, speed and header ----------------------------------
+
+function sizeCanvas(cv, ratio, minH) {
+  const W = Math.max(cv.clientWidth, 200);
+  const H = Math.max(Math.round(W * ratio), minH);
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  cv.style.height = H + "px";
+  const g = cv.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  g.font = "11px system-ui, sans-serif";
+  return [g, W, H];
+}
+function message(cv, text) {
+  const [g, W, H] = sizeCanvas(cv, 0.15, 60);
+  g.fillStyle = "#6d7684"; g.textAlign = "center"; g.font = "13px system-ui, sans-serif";
+  g.fillText(text, W / 2, H / 2 + 4);
+}
+function speedColour(f) {
+  f = Math.max(0, Math.min(1, f));
+  return "hsl(" + Math.round(230 - 230 * f) + ",85%," + Math.round(50 + 10 * f) + "%)";
+}
+function niceStep(range, target) {
+  const raw = Math.max(range, 1e-9) / target, p = Math.pow(10, Math.floor(Math.log10(raw)));
+  for (const m of [1, 2, 5]) if (m * p >= raw) return m * p;
+  return 10 * p;
+}
+function dot(g, x, y, r, fill) {
+  g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI);
+  g.fillStyle = fill; g.fill();
+  g.lineWidth = 1.5; g.strokeStyle = "#0f1114"; g.stroke();
+}
+
+// A spectate window is one point and one instant (held body, stopped clock).
+function specLabel(m) { return m.held == null ? m.why : m.held + " s " + m.why; }
+
+// THE PLAYHEAD is ported from surfd/web/runview.js, the public run view: same
+// cached-bitmap-plus-per-frame-dot shape, same trail length, same binary search.
+// Not the same file -- that one builds its own DOM, reads `t_` rather than `t`,
+// and /board/ serves it under an allowlist and a CSP this route is not under.
+// One difference on purpose: the playhead covers t < 0, because the pre-start
+// prestrafe is a thing an operator is here to look at.
+const TRAIL = 2.2;          // s of run time the bright trail covers
+const DOT_R = 4.6;          // px
+const PRE_TRAIL = "#6b7585";   // trail before the start (the path's own is #4a5260)
+let PLAN = null;            // per-size bitmaps and transforms, both canvases
+const PLAY = {t: 0, playing: false, raf: 0, last: 0, rate: 1};
+
+function offscreen(W, H, dpr) {
+  const cv = document.createElement("canvas");
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  const g = cv.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.font = "11px system-ui, sans-serif";
+  return [cv, g];
+}
+// Further than the samples' own speed could carry: a teleport.
+function isJump(P, i) {
+  const dt = Math.abs(P.t[i] - P.t[i - 1]);
+  const d = Math.hypot(P.x[i] - P.x[i - 1], P.y[i] - P.y[i - 1]);
+  return d > Math.max(P.spd[i], P.spd[i - 1]) * dt * 3 + 64;
+}
+// The sample at or before run time t, and how far past it we are.
+function sampleAt(P, t) {
+  const a = P.t, last = a.length - 1;
+  if (last < 0) return {i: 0, j: 0, k: 0};
+  if (t <= a[0]) return {i: 0, j: 0, k: 0};
+  if (t >= a[last]) return {i: last, j: last, k: 0};
+  let lo = 0, hi = last;
+  while (lo < hi - 1) {
+    const mid = (lo + hi) >> 1;
+    if (a[mid] <= t) lo = mid; else hi = mid;
+  }
+  const d = a[hi] - a[lo];
+  return {i: lo, j: hi, k: d > 0 ? (t - a[lo]) / d : 0};
+}
+function tSpan(P) {
+  const n = P.t.length, t0 = n ? P.t[0] : 0;
+  return [t0, n && P.t[n - 1] > t0 ? P.t[n - 1] : t0 + 1];
+}
+function fmtRunT(t) { return (t < 0 ? "-" : "") + fmtMs(Math.abs(t) * 1000); }
+
+function planPath(P) {
+  const cv = document.getElementById("path");
+  const n = P.x.length;
+  if (!n) { message(cv, "no samples in this recording"); return null; }
+  const [g, W, H] = sizeCanvas(cv, 0.62, 260);
+  const dpr = window.devicePixelRatio || 1;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  const grow = (x, y) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); };
+  for (let i = 0; i < n; i++) grow(P.x[i], P.y[i]);
+  for (const m of P.marks) if (m.x != null && m.y != null) grow(m.x, m.y);
+  const pad = 18, spanX = Math.max(x1 - x0, 1), spanY = Math.max(y1 - y0, 1);
+  const s = Math.min((W - 2 * pad) / spanX, (H - 2 * pad) / spanY);
+  const ox = (W - spanX * s) / 2, oy = (H - spanY * s) / 2;
+  const X = x => ox + (x - x0) * s, Y = y => H - oy - (y - y0) * s;   // world +y is up
+  let top = 1;
+  for (const v of P.spd) top = Math.max(top, v);
+
+  // TWO LAYERS, and the split is what keeps the marks legible: the playhead
+  // erases the route ahead of itself out of `line`, and `over` is blitted after
+  // that, so a checkpoint or a warp glyph is never half rubbed out.
+  const [line, lg] = offscreen(W, H, dpr);
+  const [over, og] = offscreen(W, H, dpr);
+
+  lg.lineCap = "round";
+  for (let i = 1; i < n; i++) {
+    const jump = isJump(P, i);
+    lg.setLineDash(jump ? [3, 4] : []);
+    lg.lineWidth = jump ? 1 : 2;
+    lg.strokeStyle = jump ? "rgba(139,148,162,.4)"
+      : (P.t[i] < 0 ? "#4a5260" : speedColour(P.spd[i] / top));
+    lg.beginPath(); lg.moveTo(X(P.x[i - 1]), Y(P.y[i - 1])); lg.lineTo(X(P.x[i]), Y(P.y[i])); lg.stroke();
+  }
+  lg.setLineDash([]);
+
+  og.textAlign = "left";
+  for (const m of P.marks) {
+    if (m.x == null || m.y == null) continue;
+    const px = X(m.x), py = Y(m.y), c = MARK_COLOUR[m.k] || "#d8dde4";
+    if (m.k === "cp") {
+      dot(og, px, py, 3.5, c);
+      og.fillStyle = c; og.fillText(String(m.n), px + 5, py - 4);
+    } else if (m.k === "stage" || m.k === "stagestart") {
+      og.beginPath(); og.moveTo(px, py - 5); og.lineTo(px + 5, py); og.lineTo(px, py + 5); og.lineTo(px - 5, py); og.closePath();
+      og.fillStyle = c; og.fill();
+      og.fillText("S" + m.n, px + 6, py - 5);
+    } else if (m.k === "warp") {
+      og.strokeStyle = c; og.lineWidth = 2;
+      og.beginPath(); og.moveTo(px - 4, py - 4); og.lineTo(px + 4, py + 4);
+      og.moveTo(px + 4, py - 4); og.lineTo(px - 4, py + 4); og.stroke();
+    } else if (m.k === "portal") {
+      og.strokeStyle = c; og.lineWidth = 2;
+      og.beginPath(); og.arc(px, py, 5, 0, 2 * Math.PI); og.stroke();
+    } else if (m.k === "spec") {
+      og.strokeStyle = c; og.lineWidth = 2;
+      og.strokeRect(px - 5, py - 5, 10, 10);
+      og.fillStyle = c; og.fillText(specLabel(m), px + 7, py + 4);
+    }
+  }
+  let si = P.t.findIndex(t => t >= 0);
+  if (si < 0) si = 0;
+  dot(og, X(P.x[si]), Y(P.y[si]), 5.5, "#7fe0a0");
+  dot(og, X(P.x[n - 1]), Y(P.y[n - 1]), 5.5, "#ff6b6b");
+
+  // Scale bar, bottom left.
+  const unit = niceStep(spanX, 5);
+  og.strokeStyle = "#8b94a2"; og.lineWidth = 1;
+  og.beginPath(); og.moveTo(8, H - 8); og.lineTo(8 + unit * s, H - 8); og.stroke();
+  og.fillStyle = "#8b94a2"; og.fillText(unit + " u", 10, H - 12);
+  return {cv, g, W, H, dpr, X, Y, top, line, over};
+}
+
+// Speed and clock, top left of the path canvas: the readout that says the
+// playhead moved.
+function playHud(g, spd, t) {
+  const big = Math.round(spd) + " u/s", small = fmtRunT(t);
+  g.textAlign = "left";
+  g.font = "600 16px ui-monospace, Consolas, monospace";
+  let w = g.measureText(big).width;
+  g.font = "11px system-ui, sans-serif";
+  w = Math.max(w, g.measureText(small).width) + 18;
+  g.fillStyle = "rgba(15,17,20,.82)"; g.fillRect(8, 8, w, 42);
+  g.strokeStyle = "#2a2f38"; g.lineWidth = 1; g.strokeRect(8.5, 8.5, w - 1, 41);
+  g.fillStyle = "#e8edf4";
+  g.font = "600 16px ui-monospace, Consolas, monospace";
+  g.fillText(big, 17, 28);
+  g.fillStyle = "#8b94a2";
+  g.font = "11px system-ui, sans-serif";
+  g.fillText(small, 17, 43);
+}
+
+function paintPath(P, p) {
+  const g = p.g, at = sampleAt(P, PLAY.t), n = P.x.length;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, p.cv.width, p.cv.height);
+  g.drawImage(p.line, 0, 0);
+  g.setTransform(p.dpr, 0, 0, p.dpr, 0, 0);
+
+  // Dim the route still to come. Broken at teleports, or the straight line a
+  // jump draws would erase every real segment it happens to cross.
+  g.globalCompositeOperation = "destination-out";
+  g.globalAlpha = 0.62; g.lineWidth = 3.4; g.lineCap = "round";
+  g.beginPath();
+  for (let i = at.j; i < n; i++) {
+    if (i === at.j || isJump(P, i)) g.moveTo(p.X(P.x[i]), p.Y(P.y[i]));
+    else g.lineTo(p.X(P.x[i]), p.Y(P.y[i]));
+  }
+  g.stroke();
+  g.globalCompositeOperation = "source-over";
+  g.globalAlpha = 1;
+
+  // The bright trail: the last TRAIL seconds of run time.
+  g.lineWidth = 3;
+  for (let k = Math.max(1, sampleAt(P, PLAY.t - TRAIL).i + 1); k <= at.i; k++) {
+    if (isJump(P, k)) continue;
+    g.strokeStyle = P.t[k] < 0 ? PRE_TRAIL : speedColour(P.spd[k] / p.top);
+    g.beginPath(); g.moveTo(p.X(P.x[k - 1]), p.Y(P.y[k - 1]));
+    g.lineTo(p.X(P.x[k]), p.Y(P.y[k])); g.stroke();
+  }
+
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.drawImage(p.over, 0, 0);
+  g.setTransform(p.dpr, 0, 0, p.dpr, 0, 0);
+
+  const lerp = (a, b) => a + (b - a) * at.k;
+  const x = lerp(p.X(P.x[at.i]), p.X(P.x[at.j]));
+  const y = lerp(p.Y(P.y[at.i]), p.Y(P.y[at.j]));
+  const spd = lerp(P.spd[at.i], P.spd[at.j]);
+  g.beginPath(); g.arc(x, y, DOT_R + 3.2, 0, 2 * Math.PI);
+  g.fillStyle = "rgba(5,5,8,.72)"; g.fill();
+  g.beginPath(); g.arc(x, y, DOT_R, 0, 2 * Math.PI);
+  g.fillStyle = speedColour(spd / p.top); g.fill();
+  g.lineWidth = 1.6; g.strokeStyle = "#ffffff"; g.stroke();
+  playHud(g, spd, PLAY.t);
+}
+
+function planSpeed(P) {
+  const cv = document.getElementById("speed");
+  const n = P.t.length;
+  if (!n) { message(cv, "no samples in this recording"); return null; }
+  const [g, W, H] = sizeCanvas(cv, 0.28, 180);
+  const dpr = window.devicePixelRatio || 1;
+  const L = 46, R = 10, T = 10, B = 22;
+  const [t0, t1] = tSpan(P);
+  let top = Math.max(P.stats.max_speed || 0, 1);
+  for (const v of P.spd) top = Math.max(top, v);
+  top *= 1.05;
+  const X = t => L + (t - t0) / (t1 - t0) * (W - L - R);
+  const Y = v => H - B - v / top * (H - T - B);
+  const [bmp, bg] = offscreen(W, H, dpr);
+
+  bg.lineWidth = 1; bg.strokeStyle = "#262b33"; bg.fillStyle = "#8b94a2";
+  bg.textAlign = "right";
+  const vs = niceStep(top, 4);
+  for (let v = 0; v <= top; v += vs) {
+    bg.beginPath(); bg.moveTo(L, Y(v)); bg.lineTo(W - R, Y(v)); bg.stroke();
+    bg.fillText(String(Math.round(v)), L - 5, Y(v) + 4);
+  }
+  bg.textAlign = "center";
+  const ts = niceStep(t1 - t0, 8);
+  for (let t = Math.ceil(t0 / ts) * ts; t <= t1; t += ts) {
+    bg.fillText(String(Math.round(t * 100) / 100) + "s", X(t), H - 6);
+  }
+  if (t0 < 0) {
+    bg.fillStyle = "rgba(255,255,255,.04)";
+    bg.fillRect(X(t0), T, X(Math.min(0, t1)) - X(t0), H - T - B);
+  }
+  bg.globalAlpha = 0.6;
+  for (const m of P.marks) {
+    if (m.t == null || !SPEED_LINES.includes(m.k) || m.t < t0 || m.t > t1) continue;
+    bg.strokeStyle = MARK_COLOUR[m.k];
+    bg.beginPath(); bg.moveTo(X(m.t), T); bg.lineTo(X(m.t), H - B); bg.stroke();
+  }
+  bg.globalAlpha = 1;
+  if (t0 <= 0 && 0 <= t1) {
+    bg.strokeStyle = "#e8edf4"; bg.setLineDash([4, 3]);
+    bg.beginPath(); bg.moveTo(X(0), T); bg.lineTo(X(0), H - B); bg.stroke();
+    bg.setLineDash([]);
+  }
+  bg.strokeStyle = "#8fb0ff"; bg.lineWidth = 1.5;
+  bg.beginPath();
+  for (let i = 0; i < n; i++) {
+    if (i) bg.lineTo(X(P.t[i]), Y(P.spd[i])); else bg.moveTo(X(P.t[i]), Y(P.spd[i]));
+  }
+  bg.stroke();
+  return {cv, g, W, H, dpr, L, R, T, B, t0, t1, X, bmp};
+}
+
+// The trace ahead of the playhead is veiled in the page background rather than
+// restroked, which is one fillRect instead of ~1500 strokes per frame.
+function paintSpeed(p) {
+  const g = p.g, hx = p.X(Math.max(p.t0, Math.min(p.t1, PLAY.t)));
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, p.cv.width, p.cv.height);
+  g.drawImage(p.bmp, 0, 0);
+  g.setTransform(p.dpr, 0, 0, p.dpr, 0, 0);
+  g.fillStyle = "rgba(15,17,20,.62)";
+  g.fillRect(hx, p.T, p.W - p.R - hx, p.H - p.T - p.B);
+  g.strokeStyle = "#ffffff"; g.lineWidth = 1.5; g.setLineDash([]);
+  g.beginPath(); g.moveTo(hx, p.T - 4); g.lineTo(hx, p.H - p.B + 4); g.stroke();
+}
+
+function paint() {
+  if (!PLAN) return;
+  if (PLAN.path) paintPath(PLOT, PLAN.path);
+  if (PLAN.speed) paintSpeed(PLAN.speed);
+}
+function seek(t) {
+  if (!PLOT) return;
+  const [t0, t1] = tSpan(PLOT);
+  PLAY.t = Math.max(t0, Math.min(t1, t));
+  document.getElementById("scrub").value =
+    String(Math.round((PLAY.t - t0) / (t1 - t0) * 1000));
+  paint();
+}
+function pause() {
+  PLAY.playing = false;
+  document.getElementById("playbtn").textContent = "\u25B6 Play";
+  if (PLAY.raf) { cancelAnimationFrame(PLAY.raf); PLAY.raf = 0; }
+}
+function play() {
+  if (PLAY.playing || !PLOT) return;
+  const [t0, t1] = tSpan(PLOT);
+  if (PLAY.t >= t1 - 1e-6) PLAY.t = t0;
+  PLAY.playing = true;
+  PLAY.last = 0;
+  document.getElementById("playbtn").textContent = "\u23F8 Pause";
+  const step = ts => {
+    if (!PLAY.playing) return;
+    if (PLAY.last) seek(PLAY.t + (ts - PLAY.last) / 1000 * PLAY.rate);
+    PLAY.last = ts;
+    if (PLAY.t >= tSpan(PLOT)[1] - 1e-6) { pause(); return; }
+    PLAY.raf = requestAnimationFrame(step);
+  };
+  PLAY.raf = requestAnimationFrame(step);
+}
+
+function legend(id, items) {
+  const box = document.getElementById(id);
+  box.replaceChildren();
+  for (const [colour, label, dashed] of items) {
+    const sw = el("i");
+    if (dashed) sw.style.border = "1px dashed " + colour; else sw.style.background = colour;
+    if (colour.startsWith("linear-gradient")) sw.style.width = "2.4rem";
+    const item = el("span");
+    item.append(sw, label);
+    box.appendChild(item);
+  }
+}
+
+function renderHead(P) {
+  const dl = document.getElementById("head");
+  dl.replaceChildren();
+  dlRow(dl, "format", "FTESURF-REC " + P.v);
+  for (const k of HEAD_KEYS) if (k in P.head) dlRow(dl, k, P.head[k]);
+  if ("pmpin" in P.head) {
+    const box = el("div");
+    for (const tok of P.head.pmpin.split(/\s+/).filter(Boolean)) {
+      const hot = TRACE_KEYS.includes(tok.split("=")[0]);
+      box.appendChild(el("span", "kv mono" + (hot ? " hot" : ""), tok));
+    }
+    dlRow(dl, "pmpin", box);
+  }
+  dlRow(dl, "samples", P.n + (P.stride > 1 ? " (plotted every " + P.stride + ")" : ""));
+  dlRow(dl, "tick", P.rate ? P.rate + " s (" + Math.round(1 / P.rate * 100) / 100 + " Hz)" : null);
+  const c = P.counts, kinds = Object.entries(c.warp || {});
+  dlRow(dl, "records", "in " + c.in + ", pm " + c.pm + ", pe " + c.pe + ", ride " + c.ride +
+        ", portal " + c.portal + ", warp " + (kinds.length ? kinds.map(([k, v]) => k + " " + v).join(" ") : "0") +
+        (c.spec ? ", spec " + c.spec : "") + (c.unknown ? ", unknown " + c.unknown : ""));
+  const specs = P.marks.filter(m => m.k === "spec");
+  if (specs.length) dlRow(dl, "spectate", specs.map(specLabel).join(", "));
+  dlRow(dl, "end", P.end ? P.end.map(x => x == null ? "?" : x).join(" ") : "no trailer");
+  // Patch 840: the finish's verdicts (absent on files written before it).
+  const cert = P.cert || {};
+  if (cert.prof) dlRow(dl, "prof", cert.prof);
+  if (Number(cert.plat) > 0) dlRow(dl, "plat", platWord(cert.plat));   // P1603: the run's (the header's is the start's)
+  if (Number(cert.pad) > 0) dlRow(dl, "pad", "1 (the finish: a controller was used)");   // P1694
+  if (Number(cert.oldgame) > 0) dlRow(dl, "oldgame", "1 (the finish: the game could not count scripts or controller use)");   // P1710
+  if (cert.startlag) dlRow(dl, "start lag", cert.startlag[0] + " tick(s), " + cert.startlag[1] + " s untimed (bound " +
+                           cert.startlag[2] + " s)" + (cert.startlag[0] >= 3 ? " -- 3 or more: look at the start" : ""));   // P1697
+  if (cert.clk) {
+    const [bound, hyst, allow, wall, stalls, cred, debt, behind] = cert.clk;
+    dlRow(dl, "clock", "behind " + behind.toFixed(3) + " s over " + wall.toFixed(3) +
+          " s (bound " + bound + "); debt " + debt.toFixed(3) + " s; " + stalls +
+          " stall(s), " + cred.toFixed(3) + " s credited");
+  }
+
+  // Unknown records are shown but do NOT open the card: the format is additive
+  // by design, so a reader meeting a record it does not know is a newer writer,
+  // not a fault. Truncation and a missing trailer are faults.
+  const bad = [];
+  if (P.truncated) bad.push("truncated");
+  if (!P.end) bad.push("no trailer");
+  summarise("headsum", bad.length > 0, el("span", "kv mono", "REC " + P.v),
+            P.head.map || "?",
+            P.n + " samples" + (P.stride > 1 ? " / " + P.stride : ""),
+            ...bad.map(w => pill(w, "warn")),
+            c.unknown ? pill(c.unknown + " unknown records", "info") : null);
+}
+
+async function loadPath() {
+  const info = document.getElementById("pathinfo");
+  const P = await getJSON("/admin/api/run/" + RID + "/path");
+  if (!P.ok) {
+    info.textContent = "\u2014 " + (P.error || "failed");
+    message(document.getElementById("path"), P.error || "no recording");
+    message(document.getElementById("speed"), "no recording");
+    const dl = document.getElementById("head");
+    dl.replaceChildren(el("dt", "", "error"), el("dd", "", P.error || "failed"));
+    summarise("headsum", true, pill("unreadable", "down"), P.error || "failed");
+    return;
+  }
+  PLOT = P;
+  const st = P.stats;
+  info.textContent = "\u2014 " + fmtMs(st.duration * 1000) + ", max " + Math.round(st.max_speed) +
+    " u/s, avg " + Math.round(st.avg_speed) + " u/s" + (P.truncated ? ", TRUNCATED" : "");
+  PLAY.t = tSpan(P)[0];           // the first sample, prestrafe included
+  draw();
+  const on = P.t.length > 1;
+  document.getElementById("playbtn").disabled = !on;
+  document.getElementById("scrub").disabled = !on;
+  const notes = document.getElementById("notes");
+  notes.replaceChildren();
+  for (const t of P.notes) notes.appendChild(el("li", "", t));
+  renderHead(P);
+}
+
+function draw() {
+  if (!PLOT) return;
+  PLAN = {path: planPath(PLOT), speed: planSpeed(PLOT)};
+  paint();
+  legend("pathlegend", [["linear-gradient(90deg," + [0, .25, .5, .75, 1].map(speedColour) + ")",
+    "slow to fast"], ["#4a5260", "before the start"], ["#8b94a2", "teleport", true], ["#7fe0a0", "start"],
+    ["#ff6b6b", "end"], ["#ffffff", "playhead"], [MARK_COLOUR.cp, "checkpoint"],
+    [MARK_COLOUR.stage, "stage"],
+    [MARK_COLOUR.warp, "warp (x)"], [MARK_COLOUR.portal, "portal (o)"],
+    [MARK_COLOUR.spec, "spectate hold (square)"]]);
+  legend("speedlegend", [["#ffffff", "playhead"], ["#e8edf4", "t = 0", true],
+    [MARK_COLOUR.cp, "checkpoint"],
+    [MARK_COLOUR.stage, "stage"], [MARK_COLOUR.split, "split"],
+    [MARK_COLOUR.resume, "resume / retry / restart"], [MARK_COLOUR.ghost, "ghost"],
+    [MARK_COLOUR.spec, "spectate"]]);
+}
+
+// ---- actions ------------------------------------------------------------------
+
+document.addEventListener("click", async ev => {
+  const b = ev.target.closest("button[data-act]");
+  if (!b || !RUN) return;
+  const action = b.dataset.act;
+  if (action === "reject" && !confirm("Reject replay #" + RID + "? It leaves the public board until cleared."))
+    return;
+  if (action === "rank" && !confirm("Move replay #" + RID + " to the ranked board?\n\nReasons: "
+      + (marksText(RUN.run.marks) || (RUN.run.marks_file ? marksText(RUN.run.marks_file)
+         + " (from its file: first failure only, no mid-run detail)" : "none recorded")) + "\nReplay check: "
+      + (RUN.verdict_explanation ? RUN.verdict_explanation.verdict + " " + RUN.verdict_explanation.why.short : "none yet")
+      + "\n\nIt stays marked with these and \"admin:ranked\"."))
+    return;
+  // A second question: an older lobby's stage rows carry no reason, and nothing else can ever move them.
+  const extra = action === "rank" && confirm("Also move this run's stage times that have no recorded reason "
+      + "(posted by an older lobby)? They are marked \"in:? admin:ranked\". Cancel keeps them where they are.")
+    ? {stages: "unknown"} : {};
+  const note = document.getElementById("note");
+  // The submission shown; surfd answers 409 if the run was resubmitted since.
+  const submitted = String(RUN.run.submitted);
+  // P2292: a run the Review queue lists whose replay check is not a PASS: Approve is the queue's (review_seen).
+  if (action === "approve" && RUN.approve_seen) {
+    if (await post("/admin/api/review/seen", {rid: String(RID), note: note.value, submitted})) {
+      note.value = "";
+      loadRun();
+      navReview();
+    }
+    return;
+  }
+  if (await post("/admin/api/review", Object.assign({rid: String(RID), action, note: note.value, submitted},
+                                                    action === "rank" ? extra : {}))) {
+    note.value = "";
+    loadRun();
+  }
+});
+document.getElementById("send").addEventListener("click", () => {
+  if (!RUN) return;
+  const tier = document.getElementById("lobby").value, map = RUN.run.map_dir;
+  if (confirm("Send lobby " + tier + " to " + map + "? Players on it change map."))
+    post("/admin/api/map", {tier, map});
+});
+let resizing = 0;
+window.addEventListener("resize", () => { clearTimeout(resizing); resizing = setTimeout(draw, 150); });
+
+document.getElementById("playbtn").addEventListener("click",
+  () => { if (PLAY.playing) pause(); else play(); });
+document.getElementById("scrub").addEventListener("input", ev => {
+  if (!PLOT) return;
+  const [t0, t1] = tSpan(PLOT);
+  pause();
+  seek(t0 + Number(ev.target.value) / 1000 * (t1 - t0));
+});
+document.getElementById("playrate").addEventListener("change",
+  ev => { PLAY.rate = Number(ev.target.value); });
+// Seek from the speed chart. Its plot area is inset by the axis gutters, so the
+// click maps through X()'s own L..W-R box, not the element's whole width.
+document.getElementById("speed").addEventListener("click", ev => {
+  const p = PLAN && PLAN.speed;
+  if (!p) return;
+  const r = p.cv.getBoundingClientRect();
+  const px = (ev.clientX - r.left) * (p.W / Math.max(1, r.width));
+  pause();
+  seek(p.t0 + (px - p.L) / Math.max(1, p.W - p.L - p.R) * (p.t1 - p.t0));
+});
+
+const sel = document.getElementById("lobby");
+for (const t of TIERS) {
+  const o = el("option", "", "Lobby " + t);
+  o.value = t;
+  sel.appendChild(o);
+}
+loadRun();
+loadPath();
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+// P2464: a held long stick thrown clear in a crash (cl_carry.qc RM_LooseThrow).
+// One body on the robot rig's Hand_R: bone X runs along the shaft from the
+// grip, -8 to 82 as Stick_Draw draws it. Pitch 90 turns the capsule's Z
+// onto X; the caps add the radius at both ends.
+refpose skin
+updatebody default
+animate 0
+shape capsule
+body stick Hand_R
+dimensions 1.7 1.7 86.6
+offset 37 0 0 90 0 0
+mass 1.2
