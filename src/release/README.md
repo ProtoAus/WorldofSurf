@@ -119,6 +119,10 @@ SignPath is not set up. For 0.2.12:
    R2, saved as WOS-Launcher-old[.exe], a name installed games never replace).
 2. Use one clean Quakers-Launcher checkout at `e2719bc7516567cb19aeae80df69f4e8d5dfcbe5` (tag `wos-launcher-0.1.12`)
    as `-LauncherRoot`, and drop `-WindowsLauncherRoot` and `-ReuseWindowsBootstrap`.
+   Quakers-Launcher got new commit numbers on 31 Dec 2026, with the same files: this commit is
+   `c88fc05bd244f96f2e8cbae48fcd9a0b92c9d1b6` on GitHub now, and 0.1.13's `c06bad48` is `dcb8e4c0`. The receipts of
+   published releases and the checks in `bootstrap.ps1` name the old numbers, so reusing a published launcher needs a
+   checkout from before that day. A new launcher uses the new numbers.
 3. Pass `-UnsignedWindowsBootstrap <WOS-Launcher-0.1.12.exe>`, fetched from
    `https://dl.proto.bar/ftesurf/launcher/WOS-Launcher-0.1.12.exe`. `Use-UnsignedBootstrap` accepts that commit and
    SHA-256 and nothing else.
