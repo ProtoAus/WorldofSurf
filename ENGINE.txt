@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# 31 Dec 2026: the engine commits got new numbers once more after 0.2.24; same files (0833213 is ead7f64f now, a477aa38 is 9187304f).
 # P3062: CMake on processors with half floats (a compile-time check only; no engine program, HL2 plugin, QC, protocol, cfg or qcbuild change).
 # P3061: CMake in Debug and with older compilers (build only; no engine program, HL2 plugin, QC, protocol, cfg or qcbuild change).
 # P3059, P3060: the CMake build works again, setup scripts name a tag instead of an old commit, and the off-ramp measuring tools of the deleted movement are gone (build files and tools; no engine program, HL2 plugin, QC, protocol, cfg or qcbuild change).
@@ -1403,7 +1404,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   0833213338662d5b95f638a34723130929ac7759
+commit   ead7f64fba99a5984e36153f48ae974b170fde50
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary

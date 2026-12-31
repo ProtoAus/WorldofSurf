@@ -6,6 +6,8 @@ The public history of this repository and of ProtoAus/ftequakers was started ane
 numbers and tags that these notes, other documents or patch entries name from before that day are only in clones made earlier, and the engine's
 patches 1 to 3058 are one commit now. What each one did stays in ENGINE_PATCHES.md. A branch from an older clone goes up only after
 `git rebase --onto origin/main <old main> <branch>`.
+The engine's numbers changed once more an hour after 0.2.24 went public: what the release calls a477aa380 is 9187304fd (tag patch-3061), with the same files. The tag v0.2.24 here
+has one commit more than the release was built from (00fe047c): the new number in ENGINE.txt.
 
 ## P3054 The old player movement is gone (31 Dec 2026)
 
