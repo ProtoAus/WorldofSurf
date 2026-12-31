@@ -1,5 +1,13 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 31 Dec 2026: LIVE 20:55:28 UTC — P3066 a run continued from a save keeps its replay (Claude Code, kit FTESurf-private/worktrees/lob3066-cc)
+
+Only the lobbies' qwprogs.dat (sha256 8dca8114, before it 0ec85995 of 0.2.25). No client, engine, setting or website change. The file came at 20:45:33 UTC; 11 empty lobbies ran it by 20:46:03 UTC, lobby 1 had a player and followed once it was empty.
+- **Before it:** all 266 recordings came out the same with the old and the new file, on x86 and ARM; a player with the public client stayed on a private lobby while the file changed and through three map changes.
+- **Still to look at:** the first real run continued from a save on these lobbies: its replay has to be on the website.
+- **Way back:** `roll.sh back yes` in that kit puts the file of 0.2.25 back and restarts all 12, only while nobody is on any of them. Never run live. The way back to 0.2.24 below needs this one first.
+- **Learned:** a lobby stops answering an address that asks for its status too often in a row, for a day or more. The CPU-core script asks from the same address, so repeated checks on the Pi left it blind on five lobbies; they were restarted empty by 20:58:33 UTC. Count players with the site's lobby list instead.
+
 ## 31 Dec 2026: LIVE 14:26:15 UTC — 0.2.25 on the lobbies, P3062 to P3065 (Claude Code, kit FTESurf-private/worktrees/rel0225-cc)
 
 0.2.25 was public from 14:14 UTC; the lobbies changed between 14:25:44 and 14:26:15 UTC, all 12 in one go while nobody was on any of them. No website generation, no lobby setting.
