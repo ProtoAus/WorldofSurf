@@ -1,5 +1,11 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 31 Dec 2026: LIVE 14:26:15 UTC — 0.2.25 on the lobbies, P3062 to P3065 (Claude Code, kit FTESurf-private/worktrees/rel0225-cc)
+
+0.2.25 was public from 14:14 UTC; the lobbies changed between 14:25:44 and 14:26:15 UTC, all 12 in one go while nobody was on any of them. No website generation, no lobby setting.
+- **Movement changed at linked doors, for a stuck player and when crouch is let go**, in the lobbies and in the checker, which is the same program. Right before the change every recording of the new movement came out the same with the old and the new program, on x86 and ARM.
+- **Way back:** the 0.2.24 files, `rollout.sh back yes` in that kit. It only goes ahead while nobody is on a lobby and no run waits for its check, and changes the checker and all 12 lobbies together: the old checker would put good runs of a new lobby on HOLD. It was tried with a stand-in only.
+
 ## 31 Dec 2026: LIVE 04:50:30 UTC — 0.2.24 on the lobbies, P3055 to P3061 (Claude Code, kit FTESurf-private/worktrees/rel0224-cc)
 
 0.2.24 was public from 04:47 UTC; the lobbies changed between 04:49:53 and 04:50:30 UTC, empty ones first and without an announcement. No website generation, no lobby setting.

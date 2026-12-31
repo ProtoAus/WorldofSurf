@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.2.25 2026-12-31
+
 ### P3065 Letting go of duck never puts you into a ramp
 - Let go of duck close above some ramps and ground, on surf_kitsune2 for example, and you could end up inside and stop dead until you ducked again. Now you stay ducked until there is room, as everywhere else.
 - A TAS project from an older version opens as a copy with -new2 at the end of its name. The old project stays as it is.
