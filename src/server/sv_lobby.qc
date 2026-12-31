@@ -222,6 +222,7 @@ float    acct_mode;
 // The run's id, the .rec header's `runid`; written by SV_RecOpen (sv_timer.qc,
 // which compiles after this file), zoned there.
 .string  rec_rec_rid;
+.float   rec_rec_otherid;        // the kept recording names another run than rec_rec_rid (SV_RecOtherId)
 float(entity e, float track, float leg, float ticks, float flags) Lobby_SubmitStage;
 
 // Cached cvars, refreshed once per frame in Lobby_Frame.
@@ -3351,8 +3352,10 @@ string(entity e, float track, float leg, float ticks, float flags,
 	*/
 	body = sprintf("%s&rec=%s&recbytes=%d&rectrunc=%g",
 	               body, uri_escape(rec), recbytes, rectrunc);
-	// The run's id (the .rec header's runid): joins a stage row to its run.
+	// The run's id (the .rec header's runid): joins a stage row to its run.  Not with a recording
+	// that names another run: surfd drops that leaf, and files a post with no id beside its file.
 	if (e.rec_rec_rid != "")
+	if (rec == "" || !e.rec_rec_otherid)
 		body = sprintf("%s&runid=%s", body, uri_escape(e.rec_rec_rid));
 	// P1603: the platform mark (the finish's `plat` record; a stage reads it live). Absent = 0.
 	if (SV_RunPlat(e))

@@ -21,6 +21,9 @@
 
 ## next
 
+### P3066 Runs continued from a save keep their replay
+- Load a save after a map change, a restart or another run and finish: your time now has its replay on the website and is checked like any other. Before, the time counted but often had nothing to watch.
+
 ## 0.2.25 2026-12-31
 
 ### P3065 Letting go of duck never puts you into a ramp

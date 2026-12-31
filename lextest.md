@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P3066: replays of runs continued from a save (31 Dec, once the lobbies have it)
+
+- On a lobby: start a run, save, start another run, load the save and finish. The time on the website must have its replay. The same with a map change between saving and loading.
+
 ## P3065: letting go of duck above ramps and ground (31 Dec)
 
 - surf_kitsune2, at a door between the stages, at the foot of the ramp: duck, jump and let go of duck at the same moment, a few times, standing, walking and sliding down the ramp. You must never stop dead or stand inside the ramp. Where there is no room you stay ducked for a moment and get up by yourself. Before, you were stuck until you ducked again.

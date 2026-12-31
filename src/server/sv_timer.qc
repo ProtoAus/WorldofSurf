@@ -7738,6 +7738,35 @@ void(entity e, string glob, string keepme) SV_StagePruneLater =
 	e.rec_pr_keep = strzone(keepme);
 };
 
+// A run continued from a save is recorded into the saved run's file, whose header names that run, while a load
+// from disk leaves rec_rec_rid alone (the run in hand before it, or none).  Sets rec_rec_otherid when the finished
+// file names another run.  That run's id is not posted instead: its own stage times, its account pin and its
+// evidence hang on it.  Only a continued run's file is read.  Not asked for a held recording (rec_held_metadata 0).
+void(entity e, string path, float flags) SV_RecOtherId =
+{
+	local float fh, i;
+	local string l;
+
+	e.rec_rec_otherid = FALSE;
+	if (!(flags & TF_SHADOW))
+		return;
+	fh = fopen(path, FS_StreamFiles() ? FS_FILE_READSTREAM : FILE_READ);
+	if (fh < 0)
+		return;
+	for (i = 0; i < 256; i = i + 1)
+	{
+		l = fgets(fh);
+		if (!l || !strcmp(l, "begin"))
+			break;
+		if (!strcmp(substring(l, 0, 6), "runid "))
+		{
+			e.rec_rec_otherid = (strcmp(substring(l, 6, -1), e.rec_rec_rid) != 0);
+			break;
+		}
+	}
+	fclose(fh);
+};
+
 /*
   Finish: append the trailer, write the buffer once, straight to its final name.
 
@@ -8312,6 +8341,7 @@ void(entity e, float ticks, float tag, float flags) SV_RecClose =
 	// to produce it, so asking three times is three sha256s per finish as well
 	// as three chances for them to disagree.
 	SV_RecSetLeaf(e, "");
+	e.rec_rec_otherid = FALSE;
 	who = SV_RecWho(e);
 	if (FS_TagHistory(tag))
 	{
@@ -8392,6 +8422,7 @@ void(entity e, float ticks, float tag, float flags) SV_RecClose =
 		{
 			e.rec_rec_saved = TRUE;
 			SV_RecSetLeaf(e, FS_RunLeaf(stamp, who, SV_RecTagName(tag), "rec"));
+			SV_RecOtherId(e, dst, flags);
 			if (tag == RT_TAS) SV_TASUpNote(e, dst);     // P1696
 			if (FS_TagHistory(tag))
 			{
@@ -8442,6 +8473,7 @@ void(entity e, float ticks, float tag, float flags) SV_RecClose =
 		// file, no rename -- so reaching here IS the file landing.
 		e.rec_rec_saved = TRUE;
 		SV_RecSetLeaf(e, FS_RunLeaf(stamp, who, SV_RecTagName(tag), "rec"));
+		SV_RecOtherId(e, dst, flags);
 		if (tag == RT_TAS) SV_TASUpNote(e, dst);     // P1696
 		if (FS_TagHistory(tag))
 		{
