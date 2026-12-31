@@ -21,6 +21,16 @@
 
 ## next
 
+### P3065 Letting go of duck never puts you into a ramp
+- Let go of duck close above some ramps and ground, on surf_kitsune2 for example, and you could end up inside and stop dead until you ducked again. Now you stay ducked until there is room, as everywhere else.
+- A TAS project from an older version opens as a copy with -new2 at the end of its name. The old project stays as it is.
+
+### P3064 You no longer hang on a wall
+- Far out in a map you could hang on a wall or at the side of a door, and no key got you away. Now you come loose by yourself. Nothing changes for anybody who is not stuck.
+
+### P3063 The ground in front of a map's door is solid
+- On bhop_canals you no longer sink into the ground and get stuck when you turn back through a canal door, and on ahop_medieval you no longer end up inside a pillar. Nothing changes at doors with nothing solid right in front of them.
+
 ## 0.2.24 2026-12-31
 
 ### P3058 Maps from other games show the right textures and shadows

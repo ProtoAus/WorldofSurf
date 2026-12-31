@@ -20,6 +20,9 @@ typedef struct {vec3_t origin,angles,mins,maxs;float portalhalf[2];int isportal;
 static struct {int physicsmode,sourceversion;} movevars;
 static struct {vec3_t player_mins,player_maxs;} pmove;
 #define PHYSMODE_SOURCE 42
+// Only numbers up to 24 here, which the cut asks nothing more. What stands in front of a door: test_portal_carveexit.py.
+#define PMSRC_IS_NEW(version) 0
+#define PM_DoorFront(...) 0
 #define VectorCopy(a,b) memcpy((b),(a),sizeof(vec3_t))
 #define VectorNegate(a,b) VectorScale(a,-1,b)
 #define VectorAdd(a,b,o) do {int k;for(k=0;k<3;k++)(o)[k]=(a)[k]+(b)[k];}while(0)
@@ -194,7 +197,7 @@ def main():
     tst = (e/'common/pmovetst.c').read_text()
     csg = function(tst, 'static void PM_PortalCSG(')
     # The three scratch fields moved into pmt_ctx with the worker split.
-    statics = 'static float pm_carveexit_frac=-1; static vec3_t pm_carveexit_dir; static int pm_carveexit_depth;\n'
+    statics = 'static float pm_carveexit_frac=-1; static vec3_t pm_carveexit_dir; static int pm_carveexit_depth; static qboolean pm_jambheld;\n'
     rest = function(tst, 'static trace_t PM_CarveExitRest(')
     code = PREFIX + TYPES
     for signature in ['void QDECL VectorAngles(', 'void QDECL AngleVectors (']:

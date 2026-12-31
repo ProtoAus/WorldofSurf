@@ -1,5 +1,22 @@
 # lextest.md — things waiting on a human
 
+## P3065: letting go of duck above ramps and ground (31 Dec)
+
+- surf_kitsune2, at a door between the stages, at the foot of the ramp: duck, jump and let go of duck at the same moment, a few times, standing, walking and sliding down the ramp. You must never stop dead or stand inside the ramp. Where there is no room you stay ducked for a moment and get up by yourself. Before, you were stuck until you ducked again.
+- The same on any other map with ramps from props, while surfing: let go of duck close above the ramp. It should feel like Momentum: you keep your speed.
+- A TAS project from 0.2.24 opens as a new one with "-new2" at the end of its name; the old one stays as it is.
+
+## P3064: hanging on walls and at the side of a door (31 Dec)
+
+- surf_kitsune2, the doors between the stages: walk along the foot of the ramp right up to a door and press against it, and go through a door pressed against its left or right side. You must never get stuck. Before, you could hang there and no key helped.
+- Known point, on purpose: pressed against the side of such a door you can lose your speed once as you come out, and have it back after about a quarter of a second. Nobody who is not stuck is touched, so that one tick stays as it is. Does it bother you?
+- Known point: ahop_follow_freeman, from portalDoor2 to portalDoor1 along the wall. Some players stood in the exit there for good; now everyone goes on. But 178 of 2,400 who touch the wall by a hair lose their speed once and end about 12 units further back than before.
+
+## P3063: the canal doors of bhop_canals (31 Dec)
+
+- bhop_canals, checkpoint 9: go through the canal door and turn straight back through it, walking, crouched and hopping. You must come out standing on the ground and walk on up the slope. Before, you sank in and were stuck.
+- There is driftwood right in front of both canal doors, and it still stops you if you walk into it (a crouched jump gets you over). Should you be able to walk through it?
+
 ## P3058: maps converted from another game
 
 - Load df_dfwc2021-2, df_kool_frost and df_skate12 and run a little. Walls, floors, shadows and curved ramps should look whole, not like a jumble. Say if a spot still looks wrong.

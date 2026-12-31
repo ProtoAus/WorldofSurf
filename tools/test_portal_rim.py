@@ -10,12 +10,13 @@ import argparse
 from pathlib import Path
 import subprocess
 from test_portals import PREFIX, function
-from test_portal_carveexit import TYPES, compiler, settings
+from test_portal_carveexit import TYPES, compiler, door_front, settings
 
 WORLD = r'''
 static float pm_carveexit_frac=-1;
 static vec3_t pm_carveexit_dir;
 static int pm_carveexit_depth, landings, blocked;
+static qboolean pm_jambheld;
 static int native(model_t *m,int hull,void *fs,void *axis,vec3_t a,vec3_t b,vec3_t mn,vec3_t mx,int cap,unsigned mask,trace_t *t){
  (void)hull;(void)axis;(void)cap;(void)mask;
  return PM_TransformedHullCheck(m,fs,a,b,mn,mx,t,0,0,1);
@@ -102,7 +103,8 @@ def main():
     code = PREFIX + settings(src) + TYPES + WORLD
     for sig in ['void QDECL VectorAngles(', 'void QDECL AngleVectors (']:
         code += function((src/'mathlib.c').read_text(), sig)
-    for sig in ['void PM_PortalAxes(', 'static void PM_PortalCSG(', 'static qboolean PM_WorldOnlyCarve(',
+    code += function(trace, 'void PM_PortalAxes(') + door_front(trace)
+    for sig in ['static void PM_PortalCSG(', 'static qboolean PM_WorldOnlyCarve(',
                 'static trace_t PM_CarveExitRest(',
                 'static void PM_ContactWallAperture(', 'static float PM_ContactBoxHeight(',
                 'static float PM_ContactWallInset(',

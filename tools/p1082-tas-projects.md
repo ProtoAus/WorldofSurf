@@ -35,6 +35,10 @@ From a paused TAS attempt (see `tools/p1077-tas-timeline.md`):
   while; a line that runs into it stops there.
 - The base save is a normal TAS save. Deleting it, or changing the map file, zones or
   movement rules, makes the project refuse to load rather than approximate.
+- Two changes of the movement do not refuse a project, they open it as a new one with the same
+  inputs, and the old file stays as it is: one from the old movement becomes `<name>-new`
+  (P3042), one from before letting go of duck was repaired becomes `<name>-new2` (P3065).
+  The inputs may lead along another path there. Such a line has no `crouchroom` in `pmpin`.
 - Projects stay TAS: the base is a TAS save and every load marks the attempt TAS.
 
 ## Limits

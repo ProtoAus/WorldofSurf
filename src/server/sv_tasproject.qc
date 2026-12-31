@@ -442,11 +442,15 @@ float(float bytes) SV_TASPMarkerCharge =
   P3042: a project made with the other movement.  Its inputs are still good, but they lead somewhere else, so it
   opens as a new project of its own (SV_TASPOpenNew); the old file stays as it is.  tpr_moverok lets a strict read
   through when the pin differs in the mover number and the speed cap that comes with it, and nothing else.
+  P3065: the same for one with this server's number from before letting go of duck was repaired.  Its pin has no
+  "crouchroom", and that is all that may differ.
 */
 float tpr_moverok;      // the caller takes such a file
-float tpr_othermover;   // the last strict read met one
-float tpr_opened;       // SV_TASPOpenNew is loading what it made
-string(string pin) SV_TASPPinRest =
+float tpr_othermover;   // the last strict read met one: 1 another number, 2 only from before P3065
+float tpr_opened;       // SV_TASPOpenNew is loading what it made; 2 when that had to become another once more
+#define TASP_BEFOREROOM "before letting go of duck was repaired"
+// `caps`: also without what comes with the number.
+string(string pin, float caps) SV_TASPPinRest =
 {
 	local float i, n;
 	local string o, w;
@@ -454,9 +458,13 @@ string(string pin) SV_TASPPinRest =
 	for (i = 0; i < n; i = i + 1)
 	{
 		w = argv(i);
-		if (strncmp(w, "pmsrcver=", 9) && strncmp(w, "svmaxvel=", 9) && strncmp(w, "maxvelocity=", 12))
-		if (strncmp(w, "walkkeyspeed=", 13))    // P3045: only the new ahop names it
-			o = strcat(o, w, " ");
+		if (!strncmp(w, "crouchroom=", 11))
+			continue;
+		if (caps)
+		if (!strncmp(w, "pmsrcver=", 9) || !strncmp(w, "svmaxvel=", 9) || !strncmp(w, "maxvelocity=", 12)
+			|| !strncmp(w, "walkkeyspeed=", 13))    // P3045: only the new ahop names it
+			continue;
+		o = strcat(o, w, " ");
 	}
 	return o;
 };
@@ -466,13 +474,20 @@ float(string pin) SV_TASPPinMover =
 	p = strstrofs(pin, "pmsrcver=", 0);
 	return (p < 0) ? 0 : stof(substring(pin, p + 9, 8));
 };
+// `a` is the file's pin, `b` this server's: 0 the same or not to be opened, else what tpr_othermover says.
 float(string a, string b) SV_TASPPinOther =
 {
-	local float x, y;
+	local float x, y, d;
 	x = SV_TASPPinMover(a); y = SV_TASPPinMover(b);
-	if (x <= 0 || y <= 0 || x >= 1000 || y >= 1000 || !SV_MoversDiffer(x, y))
-		return FALSE;
-	return !strcmp(SV_TASPPinRest(a), SV_TASPPinRest(b));
+	if (x <= 0 || y <= 0 || x >= 1000 || y >= 1000)
+		return 0;
+	d = SV_MoversDiffer(x, y);
+	if (!d)     // the same movement: only a file from before P3065 on a server with it
+	if (strstrofs(a, " crouchroom=", 0) >= 0 || strstrofs(b, " crouchroom=", 0) < 0)
+		return 0;
+	if (strcmp(SV_TASPPinRest(a, d), SV_TASPPinRest(b, d)))
+		return 0;
+	return d ? 1 : 2;
 };
 
 float(entity e, string name, float identity) SV_TASPRead =
@@ -599,7 +614,7 @@ float(entity e, string name, float identity) SV_TASPRead =
 			{
 				if (pin != "") tpr_othermover = SV_TASPPinOther(substring(l, 6, -1), pin);
 				if (!tpr_othermover) { tpr_why = "the movement rules changed"; break; }
-				if (!tpr_moverok) { tpr_why = "it was made with the other movement"; break; }
+				if (!tpr_moverok) { tpr_why = (tpr_othermover == 2) ? strcat("it was made ", TASP_BEFOREROOM) : "it was made with the other movement"; break; }
 			}
 			have = have | 128; continue;
 		}
@@ -1681,19 +1696,29 @@ void(entity e, string name, float force) SV_TASProjectSave =
 /*
   P3042: `name` was made with the other movement: it opens as `name`-new (-old on a server that went back), which
   is written once and is an ordinary project from then on.  `name` itself is never touched.
+  P3065: made with this movement, but before letting go of duck was repaired: `name`-new2.
 */
 void(entity e, string name, string cpname, string expected, float first, float last, float field, float value) SV_TASProjectLoadChecked;
 void(entity e, string name, string cpname) SV_TASPOpenNew =
 {
 	local string to, from, was;
-	local float ok, s;
+	local float ok, s, room;
 	s = SV_TASPSlot(e);
-	ok = FS_MoverNew(SV_Mover());
-	was = ok ? "old" : "new";
-	to = strzone(strcat(substring(name, 0, 28), ok ? "-new" : "-old"));
+	room = (tpr_othermover == 2);
+	if (room)
+	{
+		was = TASP_BEFOREROOM;
+		to = strzone(strcat(substring(name, 0, 27), "-new2"));
+	}
+	else
+	{
+		ok = FS_MoverNew(SV_Mover());
+		was = ok ? "with the old movement" : "with the new movement";
+		to = strzone(strcat(substring(name, 0, 28), ok ? "-new" : "-old"));
+	}
 	from = strzone(SV_TASPPath(name));
 	if (SV_TASPExists(to))
-		sprint(e, PRINT_HIGH, sprintf("tas project: %s was made with the %s movement; opening the project it became, %s\n", name, was, to));
+		sprint(e, PRINT_HIGH, sprintf("tas project: %s was made %s; opening the project it became, %s\n", name, was, to));
 	else
 	{
 		tpr_moverok = TRUE;
@@ -1714,17 +1739,17 @@ void(entity e, string name, string cpname) SV_TASPOpenNew =
 		}
 		if (!ok)
 		{
-			sprint(e, PRINT_HIGH, sprintf("tas project: %s was made with the %s movement and could not be opened as a new project; nothing changed\n", name, was));
+			sprint(e, PRINT_HIGH, sprintf("tas project: %s was made %s and could not be opened as a new project; nothing changed\n", name, was));
 			strunzone(to); strunzone(from);
 			return;
 		}
-		sprint(e, PRINT_HIGH, sprintf("^3tas project: %s was made with the %s movement.^7 It opens as the new project %s: the same inputs, but they "
-			"will not lead along the same path. %s stays as it is\n", name, was, to, name));
+		sprint(e, PRINT_HIGH, sprintf("^3tas project: %s was made %s.^7 It opens as the new project %s: the same inputs, but they "
+			"%s not lead along the same path. %s stays as it is\n", name, was, to, room ? "may" : "will", name));
 	}
 	strunzone(from);
-	tpr_opened = TRUE;                  // one step: a project that became another is not made into a third
+	tpr_opened = tpr_opened + 1;        // one step: a project that became another is not made into a third, but see below
 	SV_TASProjectLoadChecked(e, to, cpname, "", 0, 0, 0, 0);
-	tpr_opened = FALSE;
+	tpr_opened = tpr_opened - 1;
 	strunzone(to);
 };
 
@@ -1752,7 +1777,8 @@ void(entity e, string name, string cpname, string expected, float first, float l
 	if (!SV_TASCanPause(e)) return;
 	if (!SV_TASPRead(e, name, TRUE))
 	{
-		if (tpr_othermover && !tpr_opened && first <= 0 && tpr_pathover == "" && expected == "")   // P3042
+		// P3042.  P3065: what the old movement's project became may itself be from before the repair: once more, never a third time.
+		if (tpr_othermover && (!tpr_opened || (tpr_opened == 1 && tpr_othermover == 2)) && first <= 0 && tpr_pathover == "" && expected == "")
 		{
 			SV_TASPOpenNew(e, name, cpname);
 			return;
