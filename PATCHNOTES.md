@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.2.24 2026-12-31
+
 ### P3058 Maps from other games show the right textures and shadows
 - Maps that were converted from another game, such as df_dfwc2021-2, df_kool_frost, df_skate12 and df_xsc2026-round5, are no longer a jumble of wrong textures, lights and shadows. Their curved walls and ramps look curved too.
 - All other maps look as before, and how you move does not change.

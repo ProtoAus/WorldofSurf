@@ -1,5 +1,11 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 31 Dec 2026: LIVE 04:50:30 UTC — 0.2.24 on the lobbies, P3055 to P3061 (Claude Code, kit FTESurf-private/worktrees/rel0224-cc)
+
+0.2.24 was public from 04:47 UTC; the lobbies changed between 04:49:53 and 04:50:30 UTC, empty ones first and without an announcement. No website generation, no lobby setting.
+- **Still to look at:** the first finished runs of real players in cs16-v1 and ag-*-v1. There were none before the change, so no old run needs the code that went.
+- **Way back:** the 0.2.23 files, `delivery.py rollback` in the stage folder of kit rel0224-cc on the Pi, then restart the lobbies. Kept until nobody needs them.
+
 ## 31 Dec 2026: LIVE 02:58:43 UTC — P3057 the website's replay viewer is our own code (Claude Code, kit FTESurf-private/worktrees/backend1231-cc)
 
 surfd generation 384bafb9 follows 9b70e937. Closed for 18.5 s with nobody on a lobby; the public page has the new files since 03:00:10 UTC at the latest.

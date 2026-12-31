@@ -1,5 +1,12 @@
 # AGENT_NOTES.md
 
+## Old commit numbers (31 Dec 2026)
+
+The public history of this repository and of ProtoAus/ftequakers was started anew on 31 Dec 2026: 0.2.24 is the first release on the new one. Commit
+numbers and tags that these notes, other documents or patch entries name from before that day are only in clones made earlier, and the engine's
+patches 1 to 3058 are one commit now. What each one did stays in ENGINE_PATCHES.md. A branch from an older clone goes up only after
+`git rebase --onto origin/main <old main> <branch>`.
+
 ## P3054 The old player movement is gone (31 Dec 2026)
 
 - There is one movement: numbers 25 (bhop), 26 (Surf), 27 (ahop), 28 (Trick), 29 (HL2), 30 (the rest) and 1000 and up for trials. AG
