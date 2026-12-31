@@ -1,4 +1,5 @@
 # The engine build this QuakeC requires.
+# 31 Dec 2026: 0.2.24 was built from this commit when its number was a477aa380; the files are the same (tag patch-3061).
 # P3061: CMake in Debug and with older compilers (build only; no engine program, HL2 plugin, QC, protocol, cfg or qcbuild change).
 # P3059, P3060: the CMake build works again, setup scripts name a tag instead of an old commit, and the off-ramp measuring tools of the deleted movement are gone (build files and tools; no engine program, HL2 plugin, QC, protocol, cfg or qcbuild change).
 # P3058: maps converted from another game (game lump pmti: df_dfwc2021-2, df_kool_frost and others) are drawn from their own triangles with the map's own texture and light coordinates (HL2 plugin only; every other map as before; an older plugin draws these maps scrambled; no engine program, QC, protocol, cfg or qcbuild change). P3057 is the website's viewer, no engine change.
@@ -1402,7 +1403,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   a477aa380ddb6b75b7bcfea6bb339f8ec462a163
+commit   9187304fd9735bcf12f569716848576cefa57001
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
