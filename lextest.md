@@ -6,6 +6,11 @@
 - Right-click a few parts and a few names. Is it what you expect that size and settings go back too, not only the place?
 - **Demo lines** with a run ticked and with a replay open: one setting for both, and its box hides both.
 
+## P3075: local Surf trial (2 Jan)
+
+- Compare a low, crouched pass on surf_ace near (3084, -38, -7775), travelling toward negative X at about 3000 u/s without jump. Start normally, then set `pm_mover_trial 1` and start the map again. Check for the brief slowdown at the lip. Also try holding jump: takeoff should still work. Compare the lines on surf_antagonist and surf_parc_colore if familiar.
+- Trial runs don't count. Set `pm_mover_trial 0` and restart the map. Tell us the map and line if a real landing goes missing or anything still catches.
+
 ## P3074: loading a save right after a fail, at high ping (2 Jan)
 
 - On a lobby with 200 ping or more (the player with 300 who reported it is best): fall, press load at once and keep turning. The view must stay where you turn it and not jump back a moment later. The same with load pressed twice quickly.

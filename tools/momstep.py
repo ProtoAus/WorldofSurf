@@ -11,8 +11,9 @@ settings under test:
   map <map> / sv_cheats 1 / <settings> / pm_stepsim momstep/in.txt momstep/out.txt
 
 `grade` reads the engine's answer and compares each predicted state with the one Momentum
-recorded at t.  Nothing carries from one tick to the next, so a difference is THAT tick's
-physics: no drift, no chaos, no route.
+recorded at t. Nothing carries from one tick to the next. A difference can be THIS tick's
+movement, reconstructed state or command, or a map effect outside the mover. See also
+momsurf.py for a strict, map-matched batch comparison.
 
 What a .mtv cannot give and how it is filled (tools/momreplay.py decodes the rest):
   * forward/side move: from the movement keys (m_nPhysicalButtons), 400 a key, which Momentum
@@ -123,19 +124,18 @@ def integrates(a, b, dt, tol):
     return math.hypot(dx - b.vx * dt, dy - b.vy * dt) <= tol
 
 
-def make(args):
-    rep, T = ticks_of(args.mtv)
-    hdr = rep["header"]
+def write_seeds(rep, name, path, ticks=None):
+    hdr, T = rep["header"], rep["ticks"]
     mode = MODES.get(hdr["game_mode"])
     grav = mode[1] if mode else 800.0
     dt = rep["tick_interval"]
     a0, a1 = 1, len(T)
-    if args.ticks:
-        lo, hi = args.ticks.split(":")
+    if ticks:
+        lo, hi = ticks.split(":")
         a0, a1 = max(1, int(lo or 1)), min(len(T), int(hi or len(T)))
-    with open(args.out, "w") as f:
+    with open(path, "w") as f:
         f.write("# momstep %s map %s mode %s tick %.6f ticks %d..%d\n"
-                % (os.path.basename(args.mtv), hdr["map"], hdr["game_mode"], dt, a0, a1 - 1))
+                % (name, hdr["map"], hdr["game_mode"], dt, a0, a1 - 1))
         for i in range(a0, a1):
             a, b = T[i - 1], T[i]
             onground = int(a.flags) & FL_ONGROUND
@@ -149,17 +149,30 @@ def make(args):
                     % (b.tick, a.x, a.y, a.z, a.vx, a.vy, a.vz, 1 if onground else 0,
                        1 if ducked else 0, sf, old, fwd, side, ours, b.pitch,
                        b.yaw if yaw is None else yaw))
-    print("wrote %d ticks to %s" % (a1 - a0, args.out))
+    return a1 - a0
 
 
-def read_out(path):
+def make(args):
+    rep, _ = ticks_of(args.mtv)
+    count = write_seeds(rep, os.path.basename(args.mtv), args.out, args.ticks)
+    print("wrote %d ticks to %s" % (count, args.out))
+
+
+def read_out(path, strict=False):
     head, rows = None, {}
     with open(path) as f:
         for line in f:
             if line.startswith("#"):
+                if strict and (head or rows):
+                    raise ValueError("unexpected pm_stepsim header")
                 head = head or line.strip()
                 continue
             p = line.split()
+            if strict and (len(p) != 21 or int(p[0]) in rows or p[9] != '1'
+                           or p[7] not in ('0', '1') or p[8] not in ('0', '1')
+                           or p[10] not in ('0', '1', '2', '3')
+                           or not all(math.isfinite(float(v)) for v in p)):
+                raise ValueError("invalid, duplicate or non-single pm_stepsim row")
             if len(p) < 17:
                 continue
             rows[int(p[0])] = {
@@ -170,12 +183,9 @@ def read_out(path):
     return head, rows
 
 
-def grade(args):
-    rep, T = ticks_of(args.mtv)
-    hdr = rep["header"]
-    dt = rep["tick_interval"]
-    head, out = read_out(args.out)
-    print(head or "# (no pm_stepsim header)")
+def compare(rep, out, tol):
+    T, dt = rep["ticks"], rep["tick_interval"]
+
     def mode_of(vals, dflt):
         c = {}
         for v in vals:
@@ -197,7 +207,7 @@ def grade(args):
         kind = ("jump" if ga and not gb else "land" if gb and not ga else
                 "ground" if ga and gb else "air")
         skip = []
-        if not integrates(a, b, dt, args.tol):
+        if not integrates(a, b, dt, tol):
             skip.append("integ")
         if not wish_agrees(b, fwd, side):
             skip.append("wish")
@@ -219,6 +229,15 @@ def grade(args):
             "ground_mom": gb, "ground_ours": r["ground"],
             "cnz": r["cn"][2], "gnz": r["gn"][2], "z": b.z,
             "mom_v": (b.vx, b.vy, b.vz), "our_v": r["v"]})
+    return rows
+
+
+def grade(args):
+    rep, _ = ticks_of(args.mtv)
+    hdr, dt = rep["header"], rep["tick_interval"]
+    head, out = read_out(args.out)
+    print(head or "# (no pm_stepsim header)")
+    rows = compare(rep, out, args.tol)
     if args.csv:
         with open(args.csv, "w", newline="") as f:
             w = csv.writer(f)

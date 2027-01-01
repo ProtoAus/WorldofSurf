@@ -31,6 +31,10 @@
 - The timer, the chat, the run graph and the Surf Adviser are switches in Display Info now.
 - What you had set stays as it was. Settings without a row still work from the console, and reset all puts them back too.
 
+### P3075 Try skimming the edge of a platform without losing speed
+- For a local Surf test, enter pm_mover_trial 1 in the console before starting the map. On a low pass over a flat edge, you can carry your speed past it instead of slowing down as if you had landed.
+- Trial runs don't count. Enter pm_mover_trial 0 and start the map again to go back. Normal Surf and ranked times are unchanged.
+
 ### P3074 Loading a save right after a fail is smooth at high ping
 - At high ping, loading a save right after falling (or loading twice quickly) turned your view back a moment later. Your view now stays where you turn it.
 

@@ -1,5 +1,6 @@
 # The engine build this QuakeC requires.
 # 31 Dec 2026: the engine commits got new numbers once more after 0.2.24; same files (0833213 is ead7f64f now, a477aa38 is 9187304f).
+# P3075, landed after P3077: local Surf trial 1026 for skimming a flat edge (client and server engine; normal movement stays 26, former trial 1024 is unchanged; no HL2 plugin, QC, cfg or qcbuild change). The high-water mark stays P3077.
 # P3077: in the key bindings list the sensitivity slider goes from 0 to 1 and turn speed from 20 to 420 (client and menu QC only; no engine program, HL2 plugin, server QC, protocol, cfg or qcbuild change).
 # P3076: the HUD editor has fewer rows and options, no outlines for what is off, and a right click resets an element (client QC only)
 # P3073, landed after P3074: surf_interference's portals without edges, $selfillumtint and $selfillummask, bumped faces as bright as flat ones on maps with HDR light, and blended lit surfaces with the exposure in OpenGL (client engine, HL2 plugin and csprogs together: with this plugin an older engine has no vmt/unlitreflectanim for Vulkan; lobbies need nothing new; no server QC, menu QC, protocol, cfg or qcbuild change). The high-water mark stays P3074.
@@ -1417,7 +1418,7 @@
 
 repo     https://github.com/ProtoAus/ftequakers
 branch   main
-commit   72d906cf89415248f8302d77a2c3f2bf641a7ac7
+commit   5651a50c82dcbfe3a34018718cd8390496b1b0d2
 # ^ The pin is the ENGINE_PATCHES.md work this QuakeC is written against, NOT the
 #   commit a shipped binary was built from -- those drift, deliberately: patches
 #   420-438 are all mod-side, so the engine source moved without any binary
@@ -1429,7 +1430,7 @@ commit   72d906cf89415248f8302d77a2c3f2bf641a7ac7
 #   are not the same clock.  See AGENTS.md's release section before "fixing" this
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
-tag      patch-3073
+tag      patch-3075
 patch    3077
 # P3054: the player movement with numbers up to 24 is gone (engine client and server, server QC, lobby.cfg, mode_ahop.cfg and mode_bhop.cfg comments, tools; no HL2 plugin, client QC, protocol or qcbuild change). `sv_newmovement` is always 1: from such a build it is no way back. Clients and servers of 0.2.22 and of this play together. Runs up to number 24 answer "needs the older build". Before a lobby gets it: tools/backend-pending.md.
 # P3047 to P3053: more pieces that followed code which is not free, written anew from descriptions (client engine: how bright a map's lamp is at a distance, P3047, and the glow, P3050; HL2 plugin: the corners of a map's grass, P3049; server and client QC: the rest; no protocol, cfg or qcbuild change, take engine and plugin from the same build). What the server does is meant to be the same to the tick. P3048 is a repair: explosions that a map sets off are seen and heard again (since P2287 they were not).
