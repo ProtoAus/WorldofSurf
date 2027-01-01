@@ -69,6 +69,12 @@ void() Describe_Client =
 	cvar_setdescription("chat_open", "Open the chat box to type a message.");
 	cvar_setdescription("chat_rows", "Copy the chat panel's rows to the clipboard.");
 	cvar_setdescription("chat_mouse", "Testing: move the chat mouse cursor to <x> <y>, optionally with a click.");
+	cvar_setdescription("hud_breakdown", "Surf Analyser: after a fail, show its key at the side of the screen. 0 off, 1 on.");
+	cvar_setdescription("hud_breakdown_x", "Right edge of the Surf Analyser tag. From 0 (left) to 1 (right).");
+	cvar_setdescription("hud_breakdown_y", "Height of the Surf Analyser tag. From 0 (top) to 1 (bottom).");
+	cvar_setdescription("hud_breakdown_run", "The run the Surf Analyser compares with, as its Compare with switch sets it. Empty: all good runs together, pb: your PB.");
+	cvar_setdescription("hud_breakdown_line", "While you surf, show one line with the thing to work on from your last try. 0 off, 1 on.");
+	cvar_setdescription("breakdown", "Open or close the Surf Analyser. breakdown part 3: pick a part. breakdown print: as text. breakdown 2 1: Line 2 judged by Line 1.");
 	cvar_setdescription("hud_compare", "Show the run comparison panel against a replay or record. 0 off, 1 on.");
 	cvar_setdescription("hud_compare_x", "Horizontal position of the compare panel. From 0 (left) to 1 (right).");
 	cvar_setdescription("hud_compare_y", "Vertical position of the compare panel. From 0 (top) to 1 (bottom).");

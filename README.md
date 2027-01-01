@@ -12,6 +12,9 @@ through Steam.
 
 For help practising a hard gap, choose **Compare** on a recording and turn on
 [Surf Adviser](tools/SURF-ADVISER.md) in the Comparison HUD settings.
+After a failed run press **H**: the
+[Surf Analyser](tools/SURF-ADVISER.md#surf-analyser-every-fail-part-by-part)
+shows it part by part, on the ramp, next to a good run.
 
 ## Build
 

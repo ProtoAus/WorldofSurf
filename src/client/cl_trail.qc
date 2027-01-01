@@ -159,6 +159,8 @@ void() Trail_Reset =
   A new run.  The swap is the whole of it: whatever was live keeps its points
   and starts fading, and the slot that was fading is cleared and built into.
 */
+float(float s) BD_Holds;        // cl_breakdown_card.qc
+
 void() Trail_Open =
 {
 	local float t;
@@ -667,7 +669,8 @@ void() Trail_Frame =
 		tr_fade = 1;
 	if (tr_prevon && cltime - tr_prevat >= tr_fade)
 	{
-		Line_Clear(tr_prev);
+		// The Surf Analyser may still be asked to compare it with another run.
+		if (!BD_Holds(tr_prev)) Line_Clear(tr_prev);
 		tr_prevon = FALSE;
 	}
 

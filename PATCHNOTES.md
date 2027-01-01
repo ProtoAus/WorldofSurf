@@ -21,6 +21,12 @@
 
 ## next
 
+### P3068 Surf Analyser: see where a run went wrong, on the ramp itself
+- After a try a small "Surf Analyser H" tag shows at the right. Press H: a camera shows the ramp with your line in white, a good run in blue and the space between them shaded, and both of you ride it in slow motion.
+- The run is split into parts: Start, Air, Ramp 1, Air, Ramp 2 and so on. Each says in plain words what went wrong and what to try, and "Fix this first" marks the one that cost you most. Click a part or use the arrow keys.
+- Tick Line on a few good runs in the leaderboard to compare with them. "Compare with" at the top right, or Up and Down, switches between all of them, one run by name and your PB, and stays for your next tries.
+- It is on by default. Turn it off or move the tag in the HUD editor, or set hud_breakdown 0.
+
 ### P3067 Surf Adviser: one tip after each ramp, for the hardest maps
 - New and off by default: tick Line on good runs of the same route, choose Compare on one and turn on Surf Adviser in the Comparison HUD settings. After each ramp you get one tip on what cost you most.
 - It looks at your entry speed, air gain, boarding, ride, exit angle and ducking, and says how high or low you will reach the next ramp. With four or more runs it goes by what they have in common.

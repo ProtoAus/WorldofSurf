@@ -216,6 +216,7 @@ float(float s, float r, float y) Adv_Candidate =
 	return TRUE;
 };
 
+float adv_only;                 // judge by the one run r, not by every good run with it
 void(float y, float a, float out, float r, float b, float ref, float launch) Adv_Bands =
 {
 	local float i, s, k, n, p, run, start, scans, along;
@@ -227,7 +228,7 @@ void(float y, float a, float out, float r, float b, float ref, float launch) Adv
 	adv_size = scans = 0;
 	s = r;
 	for (i = 0; i < ADV_METRICS; i = i + 1) adv_count[i] = 0;
-	if (y == r || !wt_ad_finish[r]) return;
+	if (adv_only || y == r || !wt_ad_finish[r]) return;
 	if (!LN_TRAIL(y) && wt_ad_id[y] == wt_ad_id[r]) return;
 	for (i = -1; i < Scores_LineMax() && adv_size < ADV_POOL; i = i + 1)
 	{

@@ -4,6 +4,29 @@
 
 Pick a playable recording on the leaderboard and click **Compare**. In `hud_edit` → **Comparison**, enable **Surf Adviser**. After a matched ramp, the HUD suggests one experiment. For instance, if both players took off equally fast and flew for the same time, but you gained 14 u/s to their 39, try improving just that flight. If you took off 25 u/s slower and *gained the same amount*, the Adviser won't charge that deficit to your strafes.
 
+## Surf Analyser: every fail, part by part
+
+For most players this is the part to use. Tick **Line** on a few good runs and surf. When a try ends, a small **Surf Analyser** tag with its key (H) appears at the right of the screen. Nothing else covers your view. Press H and the try opens full screen.
+
+- **The camera** shows the chosen part in the map. Your line is white, the good runs are blue, and both lie on the ramp where they touched it. The space between you and the good run is shaded. Green means you were close to one of the good runs, yellow to red the further you were from all of them. A part that went well is never red.
+- **Two figures** ride the part at half speed, each at the pace it really had, with its speed over its head. The one behind was behind. **Aim here** points from your line to where you should have been. It only shows when the mistake was a place, not when you were just slow.
+- **The boxes** are the parts you surf: Start, Air, Ramp 1, Air, Ramp 2 and so on. They are green where you were as good as the good runs, yellow or red where you lost something, grey where you did not get. One word says what: Slow, Low, High, Late, Slipped. A grey part still shows how the good run does it.
+- **The bar** under them is your speed next to theirs. Red is where you were slower than all of them. The yellow mark is the moment the camera shows.
+- **Fix this first** is the part that cost the most, with one sentence on what happened and one on what to try. The ramp or flight that caused the miss counts half again as much.
+
+**Compare with**, at the top right, picks the run you are compared with. Click its arrows or press Up and Down while the try is open; the part you look at stays.
+
+- **All good runs** is the start setting. What counts as good is everything the ticked runs of one kind did. The run in front of the camera is the one you pinned with Compare in the leaderboard, else the first ticked one.
+- **One run by name**, or **your PB**: only that run is shown, and every box, number and sentence is about it. One run is only one way to do it, so this judges a little differently than all of them together.
+
+The choice stays for the next tries and after a restart. Where that run is not loaded, such as on another map, it goes back to all good runs until it is there again. Your PB stays chosen on every map. A PB you have only just set is not offered for that same try.
+
+Click a part or use the left and right arrow keys. Drag to look around, wheel to zoom, Space to pause, and click or drag on the bar to go to a moment. ESC, H or walking off closes it. It does not open while you are surfing.
+
+`hud_breakdown 0` turns it off, and the tag can be moved in `hud_edit`. `hud_breakdown_line 1` also keeps the thing to work on in one line while you surf. `hud_breakdown_run` holds the choice (empty for all, `pb` for your PB), and `breakdown with next`, `prev` or `auto` changes it from the console. `breakdown 2 1` shows Line 2 judged by Line 1, `breakdown part 3` picks a part, `breakdown print` prints the same as text.
+
+Each part is judged only on what happened in it, with the limits below, so a slow start does not turn every later ramp red. At most six ramps are shown, the ones around the place the try ended. A try that ended on a load from a save, in practice without the clock or in a replay gives no tag. A part with a gap in the recording shows a question mark. The camera draws the map itself anywhere, but moving pieces the server only sends to players near them can be missing from it.
+
 ## When the advice is universal
 
 On an easy ramp good players ride many different lines, and a tip only tells you how one of them did it. On a brutal one they all do nearly the same thing: on surf_medley_fix Bonus 4 five different finishers enter four of the six ramps within 10 u/s of each other and the exit of one ramp sends all of them to the next within 27 to 70 units of height. So **tick Line on at least four finishes** of the same route, all on the map you are playing: a finish from surf_medley_fix does not count on surf_medley, which on 1 Jan 2027 had only three usable Bonus 4 finishes of one kind (Momentum) online. From four on, every limit below shrinks to 1.5 times the finishers' own spread (never under what a single tick can change), and the tip is about what everybody does, not about one player's taste.
@@ -57,7 +80,7 @@ The pinned reference is the route to follow. An additional line only contributes
 
 ## Validation and calibration
 
-Run `python tools/test_surf_adviser.py <fteqcc> <qcvm>` for synthetic decision, reader, history and flight checks. The fixture supplies a simple collision plane, not a running game. For an in-game control, compare a recording to itself: matched rides should show no loss. Deliberately vary one phase in practice, check the response after a miss, and verify that mismatched ports don't get tips. See `lextest.md`.
+Run `python tools/test_surf_breakdown.py <fteqcc> <qcvm>` for the parts, verdicts, figures and aim of the Surf Analyser, and `python tools/test_surf_adviser.py <fteqcc> <qcvm>` for synthetic decision, reader, history and flight checks. The fixture supplies a simple collision plane, not a running game. For an in-game control, compare a recording to itself: matched rides should show no loss. Deliberately vary one phase in practice, check the response after a miss, and verify that mismatched ports don't get tips. See `lextest.md`.
 
 With fewer than four finishes the limits are fixed: 15 u/s behind at entry, 10 u/s less air gain, 0.08 s less airtime, 15e board deficit, 20e ride deficit, 5° extra backturn, 48 units of position or 2° of exit angle. With four or more they are 1.5 times the range of the finishes, at most the fixed limit and at least 3 u/s, 5e, 1° and 16 units of height at the next ramp.
 

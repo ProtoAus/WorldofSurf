@@ -322,6 +322,7 @@ void() HE_BuildTable =
 	// Patch 779: you against the ghost's line (cl_compare.qc).
 	HE_Add("compare", "Comparison", "hud_compare_x", "hud_compare_y", "hud_compare", 0, HEA_LT, 240, 120);
 	HE_Text("hud_compare_size",  "12 14 16 20",  8);     // mono; 16 at hud_scale 2
+	HE_Add("breakdown", "Surf Analyser", "hud_breakdown_x", "hud_breakdown_y", "hud_breakdown", 0, HEA_RC, 90, 18);
 	// Patch 390: -1/-1 = attached left of the key block; a drag detaches it.
 	// Patch 798: listed as Input display, the key block and the pad together; its
 	// outline out in the world is still "Mouse" (HUD_EditDraw).
@@ -560,6 +561,13 @@ string(string id, float row) HE_OptDef =
 		                     "|Text size of the energy line in pixels. Click the lit one to go back to auto.";
 		if (row == 3) return "hud_energy_ref|Zero at|c|0 1|start zone;last jump"
 		                     "|What counts as zero energy: where the run began, or where you last left the ground.";
+		return "";
+	}
+
+	if (id == "breakdown")
+	{
+		if (row == 0) return "hud_breakdown_line|Reminder line|t||"
+		                     "|While you surf, one line at the top with the thing to work on.";
 		return "";
 	}
 
@@ -878,6 +886,7 @@ string(string id) HE_Tip =
 	if (id == "labels")   return "What is written on the run lines: each run's name, and the numbers at its marks.";
 	if (id == "saves")    return "How a load from your saves (the load key) holds you before you move.";
 	if (id == "ghost")    return "A ghost of your PB, or of a ticked run, racing you from the moment you leave the start.";
+	if (id == "breakdown") return "After a fail, press the key to see the try part by part: a camera on the ramp, your line next to good runs, and what to fix first. Tick Line on a few good runs.";
 	if (id == "compare")  return "Two comparisons to the same displayed reference: same elapsed time, and closest route point. Green is better; less time is ahead.";
 	if (id == "graph")    return "Speed over time for the runs whose LINE box is ticked on the leaderboard. On screen only while one is.";
 	if (id == "mouse")    return "Your keys and your mouse as turn. Replays and spectate show the player's.";
@@ -2332,6 +2341,7 @@ void(float r) HE_Default =
 	if (id == "strafe")  localcmd("seta hud_strafe_x 0.5\nseta hud_strafe_y 0.42\n");
 	if (id == "trainer") localcmd("seta hud_trainer_x 0.1875\nseta hud_trainer_y 0.5332\n");
 	if (id == "graph")   localcmd("seta hud_linegraph_x 0.9667\nseta hud_linegraph_y 0.3435\n");
+	if (id == "breakdown") localcmd("seta hud_breakdown_x 0.985\nseta hud_breakdown_y 0.5\n");
 	if (id == "compare") localcmd("seta hud_compare_x 0.5859\nseta hud_compare_y 0.4613\n");   // Patch 779
 	if (id == "board")   localcmd("seta hud_board_x 0.5\nseta hud_board_y 0.5\n");
 	if (id == "speed")   localcmd("seta hud_speed_x 0.5\nseta hud_speed_y 0.6269\n");
@@ -2445,6 +2455,7 @@ void() HE_ResetAll =
 	localcmd("seta hud_lines_demo -1\nseta hud_lines_demo_far -1\n");      // Patch 745
 	localcmd("seta hud_watch_path_fails 0\nseta hud_watch_skipfail 1\n");   // Patch 778
 	localcmd("seta hud_compare_splits 1\nseta hud_compare_segs 1\nseta hud_compare_adviser 0\nseta hud_compare_gap 0\nseta hud_compare_report 0\n");
+	localcmd("seta hud_breakdown_line 0\n");
 	localcmd("seta hud_compare_graph 1\nseta hud_compare_sync 1\nseta hud_compare_point 1\n");
 	localcmd("seta hud_compare_speed_range 500\nseta hud_compare_energy_range 500\nseta hud_compare_time_range 2\n");
 	localcmd("seta hud_ghost 3\nseta hud_ghost_sync 0\nseta hud_ghost_pb 1\nseta hud_ghost_lines 1\n"

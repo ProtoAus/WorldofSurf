@@ -291,6 +291,7 @@ client/cl_raceghost.qc
 // clock) and cl_timer.qc; cl_board.qc and cl_timer.qc prototype its two hooks.
 client/cl_adviser.qc
 client/cl_compare.qc
+client/cl_breakdown.qc       // after cl_adviser (its numbers) and cl_compare (Cmp_Off)
 client/cl_portal.qc
 client/cl_portalgun.qc
 // Patch 810: Source's PlayerProximity fade.  After cl_hud.qc (HUD_Feet); cl_main.qc calls it.

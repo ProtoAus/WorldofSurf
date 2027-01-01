@@ -515,16 +515,23 @@ float rg_am;
 // The selected board run, otherwise the first ghost anchored this frame,
 // with both clocks at the anchor. The HUD does not need a visible ghost.
 float rg_cmpslot, rg_cmpanc, rg_cmpam;
-float(float c) RG_Anchor =
+// Where slot c's own clock stands at the start of stage `leg` (0: of the run), -1 when it does not run there.
+float(float c, float track, float leg) RG_AnchorAt =
 {
-	local float legc, leg;
-
 	if (!ln_on[c] || ln_ib[c] <= ln_ia[c])
 		return -1;
 	if (ln_track[c] >= 0)
-	if (ln_track[c] != rg_track)
+	if (ln_track[c] != track)
 		return -1;
-	legc = ln_leg[c];
+	if (ln_leg[c] > 0)
+		return (ln_leg[c] == leg) ? ln_start[c] : -1;
+	return RG_StageAt(c, leg - 1);
+};
+
+float(float c) RG_Anchor =
+{
+	local float leg;
+
 	rg_am = 0;
 	// A rewind's cursor is on the run's clock: the stage in play now says nothing of it.
 	if (cvar("hud_ghost_sync") && rg_legnow > 0 && !ui_rw_on)
@@ -536,9 +543,7 @@ float(float c) RG_Anchor =
 	}
 	else
 		leg = (rg_runleg > 0) ? rg_runleg : 0;
-	if (legc > 0)
-		return (legc == leg) ? ln_start[c] : -1;
-	return RG_StageAt(c, leg - 1);
+	return RG_AnchorAt(c, rg_track, leg);
 };
 
 // Slot c as a ghost, if a slot is free and it runs here; FALSE when it does not.
@@ -653,7 +658,7 @@ void(float jargonview, float tasrun) RG_Frame =
 	if (!tr_tasref && (tasrun || jargonview))
 		rg_cv = 0;
 	// With rg_cv 0 only the HUD needs a reference.
-	if (!tr_tasref && !rg_cv && !cvar("hud_compare"))
+	if (!tr_tasref && !rg_cv && !cvar("hud_compare") && !cvar("hud_breakdown"))
 		return;
 
 	rg_track  = getstatf(STAT_FS_TIMERTRACK);

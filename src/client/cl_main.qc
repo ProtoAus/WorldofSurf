@@ -499,6 +499,7 @@ void(float apilevel, string enginename, float engineversion) CSQC_Init =
 	Trig_RegisterCvars();           // Patch 335, predicted triggers
 	Boarding_RegisterCvars();       // build 65, the Boarding window
 	Cmp_RegisterCvars();            // Patch 779, the Comparison window
+	BD_RegisterCvars();             // the last try, section by section
 	HUD_EditRegisterCvars();
 	NM_RegisterCvars();             // Patch 270, the lobby network monitor
 	Body_RegisterCvars();           // Patch 383, the pose stream's bodies
@@ -1945,6 +1946,8 @@ float(float evtype, float scanx, float chary, float devid) CL_InputChain =
 	if (ui_rs_cursor)
 		if (Results_InputEvent(evtype, scanx, chary, devid))
 			return TRUE;
+	if (BD_InputEvent(evtype, scanx, chary, devid))      // drawn under the results card, over the board
+		return TRUE;
 
 	if (TASOptUI_Wheel(evtype, scanx)) return TRUE;      // P1528: the Jargon waypoint list
 	if (TASOptUI_DropKey(evtype, scanx)) return TRUE;    // P1528: Esc closes an open Jargon dropdown
@@ -2043,6 +2046,8 @@ float(float evtype, float scanx, float chary, float devid) CL_InputChain =
 		// ESC dismisses the passive card (P1005: F1 no longer takes its cursor),
 		// only while a card is actually up.
 		if (Results_PassiveKey(scanx))
+			return TRUE;
+		if (BD_PassiveKey(scanx))
 			return TRUE;
 		if (Friends_ToastKey(scanx))    // P788: F2 adds back, only while the toast is up
 			return TRUE;
@@ -2431,7 +2436,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	paintdt = notmenu ? bound(0, clframetime, 0.08) : 0;
 	RunPaint_Frame(paintdt);
 	VRec_Frame(notmenu);            // P1747: after the replay's clock
-	cleanview = (VRec_Clean() || runpaint_on);
+	cleanview = (VRec_Clean() || runpaint_on || BD_CamOn());    // the analyser draws its own screen below
 	if (trui_open || trui_state)
 	{
 		if (!TrickUI_Map()) TrickUI_Clear();
@@ -2511,8 +2516,9 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	Ghost_Frame();
 	TASJargon_FlyFrame();           // the editor takes precedence over the search camera
 	TASOptViz_Body();
-	jargonview = (jg_fly || TASOptViz_CamOn() || runpaint_on);
+	jargonview = (jg_fly || TASOptViz_CamOn() || runpaint_on || BD_CamOn());
 	RG_Frame(jargonview, LT_StatsAreMine() && (getstatf(STAT_FS_TIMERFLAGS) & TF_TAS));
+	BD_Frame();
 
 	// Patch 457: your own trail, which nothing else draws -- lobby_av_self 0
 	// means your avatar is never networked back to you.  Straight after
@@ -2532,6 +2538,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	TASUI_Camera(); // view-only pitch; subsequent real save/correction wins
 	SaveLoc_Camera();               // Patch 430: a load drawn before its reply
 	if (runpaint_on) RunPaint_Camera(paintdt);
+	BD_Camera(paintdt);
 	// P1345: an existing overview must not shake; an indoor shake can cross its boundary.
 	worldonly = CL_SceneWorldOnly();
 	if (!worldonly && !runpaint_on)
@@ -2647,7 +2654,8 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 	// Zones go in BEFORE renderscene: R_BeginPolygon queues into the scene,
 	// and the default shader is depth-tested, so this is what makes a zone
 	// behind a wall correctly disappear behind it.
-	if (!worldonly && !runpaint_on)
+	BD_World();
+	if (!worldonly && !runpaint_on && !BD_CamOn())
 	{
 		Zone_Draw();
 		TASOptViz_Draw();           // P1449: tas optimize's candidates, same depth-tested pass
@@ -2656,7 +2664,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		PTrail_DrawAll();           // P772: after the predraws that feed it
 	}
 	ZoneEdit_Draw3D(!worldonly && !runpaint_on); // P1348: maintain input/drag without submitting overlays
-	ZoneWire_Frame(!worldonly && !runpaint_on);
+	ZoneWire_Frame(!worldonly && !runpaint_on && !BD_CamOn());
 	if (!worldonly)
 	{
 		Sprite_Draw();
@@ -2977,6 +2985,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 		  sits one step ahead of the board's to match, and the two orders have to
 		  be kept in step by hand.
 		*/
+		BD_Draw(scr);                 // the last try, under the finish card
 		Results_Draw(scr);
 		Banner_Draw(scr);             // Patch 361: over the card, under the inspector and editor
 
@@ -3050,6 +3059,7 @@ void(float vwidth, float vheight, float notmenu) CSQC_UpdateView =
 			// Patch 617: `link` is typed in the console window; draw its box even under it.
 			Account_Draw(scr);
 	}
+	if (notmenu && BD_CamOn()) BD_Draw(scr);
 };
 
 #include "cl_tasinput.qc"
@@ -3731,6 +3741,8 @@ float(string cmd) CSQC_ConsoleCommand =
 	if (Boarding_ConsoleCommand(cmd))   // Patch 631: `boarding`, the window as text
 		return TRUE;
 	if (Cmp_ConsoleCommand(cmd))        // Patch 779: `compare`
+		return TRUE;
+	if (BD_ConsoleCommand(cmd))
 		return TRUE;
 	// Patch 393: the strafe bar's last drawn error and fill.
 	if (argv(0) == "hud_strafe_probe")

@@ -1,5 +1,15 @@
 # lextest.md — things waiting on a human
 
+## P3068: Surf Analyser, the last try part by part (1 Jan)
+
+- Tick **Line** on a few good runs, then fail on purpose: off the first ramp, past a later one, and far too low. The small tag must come up at the right each time, and go once you surf again.
+- **H**. Does it open on the part you would blame yourself? Is one look enough to see what you should have done?
+- Click through the parts, then the arrow keys. Drag, wheel, Space, and drag along the speed bar. The camera must never end up inside a wall or lose both figures.
+- **Compare with** at the top right: click its arrows, then Up and Down. Lines, figure, numbers and text must all change to that run. Pick your PB, fail again: it must still be your PB. Go back to **All good runs**.
+- **ESC**, H again, and walking off must each give you your own view and mouse back at once.
+- Fail without any Line ticked and press H: one line must say what is missing.
+- On a staged map fail on stage 2 or later against a whole-run Line. The parts must be that stage's.
+
 ## P3067: Surf Adviser in the Comparison window (1 Jan)
 
 - On **surf_hades2, Bonus 4** (not stage 4), click **Compare** on a playable same-port run and turn on **Surf Adviser** in Comparison. Make one clean attempt, then deliberately leave a ramp flatter. Does the tip arrive after the ramp, remain readable after a miss, and suggest a useful change? `compare adviser` should show both exits. A new attempt must not inherit the old tip.

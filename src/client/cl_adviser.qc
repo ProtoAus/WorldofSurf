@@ -381,11 +381,48 @@ void(float y, float r, float mark, float out, float air) Adv_CacheRide =
 	}
 };
 
+// Fills every adv_* number for one ride of yours (board a, exit i) against the
+// reference's (b, j). The tip, and adv_hasair / adv_hasground for what it covers.
+float adv_hasair, adv_hasground;
+string(float y, float a, float i, float r, float b, float j, float ya, float ra) Adv_Compare =
+{
+	local float p, q, air, ground, gy, gr;
+	p = Adv_Launch(y, a, ya);
+	q = Adv_Launch(r, b, ra);
+	air = ground = FALSE;
+	gy = gr = -1;
+	if (p >= 0 && q >= 0)
+	if (ln_es[p] == ln_es[q] && vlen(ln_ep[p] - ln_ep[q]) <= ADV_NEAR)
+	{
+		air = TRUE;
+		ground = (floor(ln_es[p] / 4) == SEG_NONE);
+	}
+	if (ground)
+	{
+		gy = Adv_Ground(y, p, ya);
+		gr = Adv_Ground(r, q, ra);
+	}
+	Adv_Read(0, y, p, a, i, gy);
+	Adv_Read(1, r, q, b, j, gr);
+	Adv_Measure(0, y, p, a, i);
+	Adv_Measure(1, r, q, b, j);
+	Adv_Offsets(a, i, b, j);
+	adv_flight = Adv_Flight(r, j);
+	adv_arrive[0] = Adv_Arrive(i);
+	adv_arrive[1] = Adv_Arrive(j);
+	Adv_Bands(y, a, i, r, b, j, air ? p : -1);
+	adv_duck[0] = air ? Adv_Duck(y, ln_ei[p], ln_ei[a] - 1) : 0;
+	adv_duck[1] = Adv_Duck(y, ln_ei[a], ln_ei[i]);
+	adv_hasair = air;
+	adv_hasground = ground;
+	return Adv_Tip(air, ground);
+};
+
 // The HUD takes the latest completed ramp. The console also walks back through
 // the chain, newest first. A missed match must not shift the chain by one.
 string(float y, float r, float ya, float ra, float dump) Adv_Review =
 {
-	local float a, b, i, j, p, q, air, ground, count, limit, gy, gr;
+	local float a, b, i, j, air, ground, count, limit;
 	local string tip;
 	if (!Adv_Usable(y) || !Adv_Usable(r)) return "Need full samples and ramp contacts";
 	if (LN_TRAIL(y))
@@ -432,33 +469,9 @@ string(float y, float r, float ya, float ra, float dump) Adv_Review =
 			print(sprintf("adviser: board %.2fs | incomplete samples\n", ln_et[a] - ya));
 			continue;
 		}
-		p = Adv_Launch(y, a, ya);
-		q = Adv_Launch(r, b, ra);
-		air = ground = FALSE;
-		gy = gr = -1;
-		if (p >= 0 && q >= 0)
-		if (ln_es[p] == ln_es[q] && vlen(ln_ep[p] - ln_ep[q]) <= ADV_NEAR)
-		{
-			air = TRUE;
-			ground = (floor(ln_es[p] / 4) == SEG_NONE);
-		}
-		if (ground)
-		{
-			gy = Adv_Ground(y, p, ya);
-			gr = Adv_Ground(r, q, ra);
-		}
-		Adv_Read(0, y, p, a, i, gy);
-		Adv_Read(1, r, q, b, j, gr);
-		Adv_Measure(0, y, p, a, i);
-		Adv_Measure(1, r, q, b, j);
-		Adv_Offsets(a, i, b, j);
-		adv_flight = Adv_Flight(r, j);
-		adv_arrive[0] = Adv_Arrive(i);
-		adv_arrive[1] = Adv_Arrive(j);
-		Adv_Bands(y, a, i, r, b, j, air ? p : -1);
-		adv_duck[0] = air ? Adv_Duck(y, ln_ei[p], ln_ei[a] - 1) : 0;
-		adv_duck[1] = Adv_Duck(y, ln_ei[a], ln_ei[i]);
-		tip = Adv_Tip(air, ground);
+		tip = Adv_Compare(y, a, i, r, b, j, ya, ra);
+		air = adv_hasair;
+		ground = adv_hasground;
 		if (!dump)
 		{
 			Adv_CacheRide(y, r, j, i, air);
