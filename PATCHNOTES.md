@@ -21,6 +21,9 @@
 
 ## next
 
+### P3077 Finer sliders in the key bindings list
+- In the new key bindings list the sensitivity slider goes from 0 to 1 and the turn speed slider from 20 to 420, so a small move is a small change. Click the number to type a value outside that.
+
 ### P3074 Loading a save right after a fail is smooth at high ping
 - At high ping, loading a save right after falling (or loading twice quickly) turned your view back a moment later. Your view now stays where you turn it.
 

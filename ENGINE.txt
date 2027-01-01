@@ -1,5 +1,6 @@
 # The engine build this QuakeC requires.
 # 31 Dec 2026: the engine commits got new numbers once more after 0.2.24; same files (0833213 is ead7f64f now, a477aa38 is 9187304f).
+# P3077: in the key bindings list the sensitivity slider goes from 0 to 1 and turn speed from 20 to 420 (client and menu QC only; no engine program, HL2 plugin, server QC, protocol, cfg or qcbuild change).
 # P3073, landed after P3074: surf_interference's portals without edges, $selfillumtint and $selfillummask, bumped faces as bright as flat ones on maps with HDR light, and blended lit surfaces with the exposure in OpenGL (client engine, HL2 plugin and csprogs together: with this plugin an older engine has no vmt/unlitreflectanim for Vulkan; lobbies need nothing new; no server QC, menu QC, protocol, cfg or qcbuild change). The high-water mark stays P3074.
 # P3074: a save loaded right after a fail or another load keeps the view you turned to at high ping (client engine only; an older engine turns it back as before; lobbies need nothing new; no HL2 plugin, QC, protocol, cfg or qcbuild change).
 # P3072: the key binds as one list with a primary key and two alternates, sensitivity and turn speed above it, in config_menu and in Settings (client and menu QC only; new saved setting cl_keyslots, cl_keycfg_tab is gone; no engine program, HL2 plugin, server QC, protocol, cfg or qcbuild change).
@@ -1428,7 +1429,7 @@ commit   72d906cf89415248f8302d77a2c3f2bf641a7ac7
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-3073
-patch    3074
+patch    3077
 # P3054: the player movement with numbers up to 24 is gone (engine client and server, server QC, lobby.cfg, mode_ahop.cfg and mode_bhop.cfg comments, tools; no HL2 plugin, client QC, protocol or qcbuild change). `sv_newmovement` is always 1: from such a build it is no way back. Clients and servers of 0.2.22 and of this play together. Runs up to number 24 answer "needs the older build". Before a lobby gets it: tools/backend-pending.md.
 # P3047 to P3053: more pieces that followed code which is not free, written anew from descriptions (client engine: how bright a map's lamp is at a distance, P3047, and the glow, P3050; HL2 plugin: the corners of a map's grass, P3049; server and client QC: the rest; no protocol, cfg or qcbuild change, take engine and plugin from the same build). What the server does is meant to be the same to the tick. P3048 is a repair: explosions that a map sets off are seen and heard again (since P2287 they were not).
 # P3053: presses, pushes, relays, panels, look triggers, makers and sinking doors from one new file (server QC only; no engine, HL2 plugin, client QC, protocol, cfg or qcbuild change). The same as before.

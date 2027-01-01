@@ -59,9 +59,10 @@ string(float g) BL_Group =
 
 string(float i) BL_Var = { return i ? "cl_yawspeed" : "sensitivity"; };
 float(float i) BL_Low = { return i ? 0 : 0.01; };
-float(float i) BL_Top = { return i ? 1000 : 100; };        // typed; the sliders stop at BL_Track
-float(float i) BL_Track = { return i ? 360 : 5; };
-float(float i) BL_Steps = { return i ? 360 : 500; };
+float(float i) BL_Top = { return i ? 1000 : 100; };        // typed; the sliders have their own ends (P3077)
+float(float i) BL_From = { return i ? 20 : 0; };
+float(float i) BL_To = { return i ? 420 : 1; };
+float(float i) BL_One = { return i ? 1 : 0.01; };
 
 void() BL_Register =
 {
@@ -456,9 +457,12 @@ void(float i, float v) BL_Value =
 
 void(float i, float dir) BL_Nudge =
 {
-	local float one;
-	one = BL_Track(i) / BL_Steps(i);
-	BL_Value(i, (rint(bl_val[i] / one) + dir) * one);
+	local float v;
+	v = (rint(bl_val[i] / BL_One(i)) + dir) * BL_One(i);
+	// A step stops at the slider's end; a typed value beyond it stays until a step leads back.
+	if (dir < 0) v = max(v, min(bl_val[i], BL_From(i)));
+	else v = min(v, max(bl_val[i], BL_To(i)));
+	BL_Value(i, v);
 };
 
 void(float i) BL_Edit =
@@ -824,7 +828,7 @@ void(float i, vector pos, vector sz, float u) BL_Slider =
 		bl_focus = i;
 		fp = sui_current_frame_pos();                   // the cursor is on the screen, pos in the frame (P1924)
 		t = bound(0, (_cursor_position_x - fp_x - x) / w, 1);
-		BL_Value(i, rint(t * BL_Steps(i)) * BL_Track(i) / BL_Steps(i));
+		BL_Value(i, rint((BL_From(i) + t * (BL_To(i) - BL_From(i))) / BL_One(i)) * BL_One(i));
 	}
 	else if (bl_live && sui_is_hovered(id))
 	{	// a controller's left and right, as on the other pages' sliders
@@ -840,7 +844,7 @@ void(float i, vector pos, vector sz, float u) BL_Slider =
 		UK_Fill(pos + [0, 2 * u], sz - [0, 4 * u], 6 * u, on ? SUI_THEME_SELECTED : SUI_THEME_CHIP, 1);
 	BL_Left([pos_x + 11 * u, mid - 21 * u], [148 * u, 22 * u], i ? "Turn speed" : "Sensitivity", 18 * u, SUI_THEME_TEXT, 1);
 	BL_Left([pos_x + 11 * u, mid + 1 * u], [148 * u, 20 * u], i ? "Degrees / second" : "Mouse multiplier", 14 * u, SUI_THEME_DIM, 1);
-	t = bound(0, bl_val[i] / BL_Track(i), 1) * w;
+	t = bound(0, (bl_val[i] - BL_From(i)) / (BL_To(i) - BL_From(i)), 1) * w;
 	UK_Fill([x, mid - 5 * u], [w, 10 * u], 5 * u, SUI_THEME_WELL, 1);
 	if (t > 0) UK_Fill([x, mid - 5 * u], [max(10 * u, t), 10 * u], 5 * u, tint, 1);
 	UK_Fill([x + t - 11 * u, mid - 11 * u], [22 * u, 22 * u], 11 * u, tint, 1);
