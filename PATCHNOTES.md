@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.2.26 2027-01-01
+
 ### P3068 Surf Analyser: see where a run went wrong, on the ramp itself
 - After a try a small "Surf Analyser H" tag shows at the right. Press H: a camera shows the ramp with your line in white, a good run in blue and the space between them shaded, and both of you ride it in slow motion.
 - The run is split into parts: Start, Air, Ramp 1, Air, Ramp 2 and so on. Each says in plain words what went wrong and what to try, and "Fix this first" marks the one that cost you most. Click a part or use the arrow keys.

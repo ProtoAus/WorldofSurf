@@ -1,5 +1,10 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 1 Jan 2027: LIVE 09:39:49 UTC — 0.2.26 on the lobbies, P3067 and P3068 (Claude Code, kit FTESurf-private/worktrees/rel0226-cc)
+
+Only the lobbies' csprogs.dat (sha256 22a8b6d1, before it 821ef435 of 0.2.25) and its line in codes.txt. 0.2.26 was public from 09:35 UTC; the lobbies changed between 09:39:20 and 09:39:49 UTC, all with nobody on them. No engine, qwprogs, setting or website change: 0.2.26 has the engine programs of 0.2.25, and the lobbies' qwprogs.dat is P3066's, which differs from the release's only in the date it was compiled.
+- **Way back:** `roll.sh back yes` in that kit puts 0.2.25's csprogs.dat and the old codes.txt back; then restart the empty lobbies. Never run live. Clients of both versions play on either file.
+
 ## 31 Dec 2026: LIVE 20:55:28 UTC — P3066 a run continued from a save keeps its replay (Claude Code, kit FTESurf-private/worktrees/lob3066-cc)
 
 Only the lobbies' qwprogs.dat (sha256 8dca8114, before it 0ec85995 of 0.2.25). No client, engine, setting or website change. The file came at 20:45:33 UTC; 11 empty lobbies ran it by 20:46:03 UTC, lobby 1 had a player and followed once it was empty.
