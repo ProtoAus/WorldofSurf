@@ -11,10 +11,10 @@ are shown publicly) and has not banned (Lex, 20 Nov: Steam-linked only). Sign-in
 OpenID through steam.py; each assertion's nonce is burned in this store.
 
   GET  /tasup/                        sign in, upload, recent runs, your runs
-  GET  /tasup/board?map=&track=       one course, best per player
+  GET  /tasup/board?map=&track=&leg= one course or stage, best per player
   GET  /tasup/run/<id>                one upload: verdict, reasons, numbers
   GET  /tasup/run/<id>.rec            the file (shown runs; held ones to their uploader)
-  GET  /tasup/api/board?map=&track=   JSON; also /tasup/api/run/<id>, /tasup/api/recent
+  GET  /tasup/api/board?map=&track=&leg= JSON; also /tasup/api/run/<id>, /tasup/api/recent
   GET  /tasup/api/health              reads the store and surfd.db as the service (install probe)
 A run that reaches the best known time on its course (surfd's clean record in a trusted tier, or the
 best upload shown here), or the first on a course, is held: the checker cannot see the map's walls.
@@ -85,9 +85,9 @@ NAME_TTL = 300
 TOOL_MAX = 64
 REASONS_MAX = 40                    # kept and shown per run; a bad file can give one a tick
 # Pages never load `sig` (up to MBs a row): these columns only.
-ROW = ('id, sha, steamid, map, track, ticks, verdict, state, reasons, stats, tool, size, uploaded_at,'
+ROW = ('id, sha, steamid, map, track, leg, ticks, verdict, state, reasons, stats, tool, size, uploaded_at,'
        ' reviewed_at, note, unchecked')
-LIST = 'id, steamid, map, track, ticks, verdict, state, tool, uploaded_at, note, reviewed_at, unchecked'
+LIST = 'id, steamid, map, track, leg, ticks, verdict, state, tool, uploaded_at, note, reviewed_at, unchecked'
 COPY_CANDIDATES, COPY_PER_PLAYER = 60, 10   # per upload; per other account (review 8: 3 of a victim's own nearer runs hid the copied one)
 COPY_BUDGET = 20.0                  # s per copy_of call (up to four an upload), then a person looks (review 7: ~60-100 s on the Pi worst case)
 COPY_TICKS, COPY_FULL = 3000, 5     # ticks compared per pass; full passes per upload before a person looks
@@ -99,7 +99,8 @@ HITS_MAX = 50000                    # rate-limit keys a minute; past it new addr
 # The course record a PASS must not reach: trusted tiers' clean runs only. Community rows are demoted,
 # banned:* hidden, and surfd marks any TF_TAS run style tas (cheat or practice history too).
 TIERS_RECORD, STYLES_RECORD = ('ranked', 'momentum', 'ksf'), ('clean',)
-SCHEMA = 3                          # PRAGMA user_version `init` leaves; a release needs at least its own (2: P1696, 3: P1716)
+SCHEMA = 4                          # PRAGMA user_version after init (2: P1696, 3: P1716, 4: stage legs)
+MAX_LEG = 63                        # surfd.MAX_LEG
 MAPNAME = re.compile(r'[a-z0-9_][a-z0-9_.+-]{0,63}')
 STATE_RE = re.compile(r'[0-9a-f]{32}')
 _CTRL = re.compile(r'[\x00-\x1f\x7f]')
@@ -261,6 +262,9 @@ def initialize(path):
                 db.execute('ALTER TABLE runs ADD COLUMN mover INTEGER NOT NULL DEFAULT 0')
                 db.executemany('UPDATE runs SET mover = ? WHERE id = ?', [
                     (mover_of(rec_path(path, sha)), rid) for rid, sha in db.execute('SELECT id, sha FROM runs').fetchall()])
+        if 'leg' not in {r[1] for r in db.execute('PRAGMA table_info(runs)')}:
+            with db: db.execute('ALTER TABLE runs ADD COLUMN leg INTEGER NOT NULL DEFAULT 0')
+        with db: db.execute('CREATE INDEX IF NOT EXISTS runs_leg ON runs(map, track, leg, ticks)')
         with db: db.execute("INSERT OR IGNORE INTO meta(k, v) VALUES ('secret', ?)", (secrets.token_hex(32),))
         if db.execute('PRAGMA user_version').fetchone()[0] < SCHEMA: db.execute('PRAGMA user_version = %d' % SCHEMA)
     finally:
@@ -362,7 +366,15 @@ def same_motion(a, b, shifts=8, stride=1, share=0.95, mask=None, sampled=None, c
     return False
 
 
-def course(track): return 'Main' if track == 0 else 'Bonus %d' % track
+def course(track, leg):
+    if leg: return 'Stage %d' % leg
+    return 'Main' if track == 0 else 'Bonus %d' % track
+
+
+def course_link(mapname, track, leg):
+    return 'map=%s&amp;track=%d%s' % (urllib.parse.quote(mapname), track, '&amp;leg=%d' % leg if leg else '')
+
+
 def fmt_time(s): return '%d:%06.3f' % divmod(s, 60) if s >= 60 else '%.3f' % s
 def day_of(t): return time.strftime('%Y-%m-%d', time.gmtime(t))
 
@@ -557,7 +569,8 @@ def label(r):
 
 
 def create_app(store, account_db, zone_dirs, base_url, http=steam.http, clock=time.time, map_cfg_dirs=(),
-               game_files=(), releases=None, fetch=fetch_https, verify=None, mapmeta=None, review=None, replay_dirs=None):
+               game_files=(), releases=None, fetch=fetch_https, verify=None, mapmeta=None, review=None, replay_dirs=None,
+               stages_ready=lambda: True):
     """game_files: csprogs the lobbies serve; releases: the site's releases/ (<version>/update.json) -- the game code
     whose proofs are taken (P1696). verify: an ed25519 module (tests), else tools/ed25519.py. mapmeta: the site's
     media/mapmeta.txt (tools/mapmeta.py) -- the course finder's maps, their courses and thumbnails (P1700).
@@ -654,14 +667,14 @@ def create_app(store, account_db, zone_dirs, base_url, http=steam.http, clock=ti
         except sqlite3.Error as e:
             raise Unavailable('surfd.db cannot be read (%s)' % type(e).__name__)
 
-    def course_record(mapname, track):
-        """surfd's best whole-course time (ms) on this course in any tier, or None; raises Unavailable."""
-        got = read_surfd('SELECT MIN(millis) FROM runs WHERE map = ? AND track = ? AND leg = 0 AND millis > 0'
+    def course_record(mapname, track, leg):
+        """surfd's best time (ms) on this course or stage, or None; raises Unavailable."""
+        got = read_surfd('SELECT MIN(millis) FROM runs WHERE map = ? AND track = ? AND leg = ? AND millis > 0'
                          ' AND tier IN (%s) AND style IN (%s)' % (','.join('?' * len(TIERS_RECORD)), ','.join('?' * len(STYLES_RECORD))),
-                         (mapname, track) + TIERS_RECORD + STYLES_RECORD)
+                         (mapname, track, leg) + TIERS_RECORD + STYLES_RECORD)
         return got[0][0] if got and got[0][0] else None
 
-    def public_replays(mapname, track, end, sid, runid):
+    def public_replays(mapname, track, leg, end, sid, runid):
         """surfd's replays an upload of `end` ticks is compared with (P1798): the one its header's ksf-/mom- runid names,
         then the nearest in length on the course (at most PUB_PER_PLAYER a player); never the uploader's own. Raises
         Unavailable."""
@@ -673,9 +686,9 @@ def create_app(store, account_db, zone_dirs, base_url, http=steam.http, clock=ti
         cols = ("id, kind, map_dir, track, leg, leaf, player, name, tier, style, (kind = 'run' AND (EXISTS (SELECT 1 FROM"
                 " reviews w WHERE w.replay_id = replays.id AND w.decision = 'reject' AND w.at >= replays.submitted) OR EXISTS"
                 ' (SELECT 1 FROM accounts a WHERE a.steamid = replays.player AND a.banned_at > 0))) AS hidden')
-        where = ('map = ? AND track = ? AND leg = 0 AND kind IN (%s) AND ABS(tickrate - ?) < 0.01 AND player != ?'
+        where = ('map = ? AND track = ? AND leg = ? AND kind IN (%s) AND ABS(tickrate - ?) < 0.01 AND player != ?'
                  % ','.join('?' * len(kinds)))
-        head = (mapname, track) + kinds + (1 / TICK, sid)
+        head = (mapname, track, leg) + kinds + (1 / TICK, sid)
         named = read_surfd('SELECT %s FROM replays WHERE %s AND runid = ? ORDER BY id LIMIT 2' % (cols, where),
                            head + (runid,)) if PUB_RUNID.fullmatch(runid) else []
         # the per-player cap before the limit (review 1: one grinder's 32 nearest rows hid the rest), and three rows a
@@ -850,23 +863,23 @@ def create_app(store, account_db, zone_dirs, base_url, http=steam.http, clock=ti
         return resp
 
     def row_json(r, accts):
-        return dict(id=r['id'], map=r['map'], track=r['track'], course=course(r['track']), ticks=r['ticks'],
+        return dict(id=r['id'], map=r['map'], track=r['track'], leg=r['leg'], course=course(r['track'], r['leg']), ticks=r['ticks'],
                     time=round(r['ticks'] * TICK, 3), steamid=r['steamid'], name=who(r['steamid'], accts),
                     tool=r['tool'], state=r['state'], verdict=r['verdict'], uploaded=r['uploaded_at'],
                     note=r['note'], file='%s/run/%d.rec' % (base, r['id']) if r['state'] == 'shown' else None,
                     unchecked=int(bool(r['unchecked']) and not r['reviewed_at']), label=label(r))   # P1716
 
-    def two_boards(db, mapname, track):
+    def two_boards(db, mapname, track, leg):
         """P3045: ahop runs of the new movement (number 27) and older ones are never one list. -> both kinds are here"""
         kinds = {r[0] for r in db.execute("SELECT DISTINCT mover = 27 FROM runs WHERE map = ? AND track = ?"
-                                          " AND state = 'shown'", (mapname, track))}
+                                          " AND leg = ? AND state = 'shown'", (mapname, track, leg))}
         return len(kinds) == 2
 
-    def board_rows(db, mapname, track, old=False):
-        both = two_boards(db, mapname, track)
-        rows = db.execute("SELECT " + LIST + " FROM runs WHERE map = ? AND track = ? AND state = 'shown'"
+    def board_rows(db, mapname, track, leg, old=False):
+        both = two_boards(db, mapname, track, leg)
+        rows = db.execute("SELECT " + LIST + " FROM runs WHERE map = ? AND track = ? AND leg = ? AND state = 'shown'"
                           + (' AND mover %s 27' % ('<>' if old else '=') if both else '') +
-                          ' ORDER BY ticks, id LIMIT 5000', (mapname, track)).fetchall()
+                          ' ORDER BY ticks, id LIMIT 5000', (mapname, track, leg)).fetchall()
         accts = accounts_of(r['steamid'] for r in rows)
         best, seen = [], set()
         for r in rows:
@@ -915,10 +928,13 @@ def create_app(store, account_db, zone_dirs, base_url, http=steam.http, clock=ti
 
     def course_args():
         mapname = (request.args.get('map') or '').strip().lower()
-        try: track = int(request.args.get('track', '0'))
-        except ValueError: track = -1
-        if not MAPNAME.fullmatch(mapname) or not 0 <= track <= MAX_TRACK: return None, None
-        return mapname, track
+        try:
+            track = int(request.args.get('track', '0'))
+            leg = int(request.args.get('leg', '0'))
+        except ValueError: return None, None, None
+        if not MAPNAME.fullmatch(mapname) or not 0 <= track <= MAX_TRACK or not 0 <= leg <= MAX_LEG or (track and leg):
+            return None, None, None
+        return mapname, track, leg
 
     def runs_table(rows, accts, ranked=False, mine=False):
         if not rows: return '<p class="fine">Nothing yet.</p>'
@@ -929,10 +945,10 @@ def create_app(store, account_db, zone_dirs, base_url, http=steam.http, clock=ti
         for i, r in enumerate(rows):
             player = '' if mine else '<td><a href="https://steamcommunity.com/profiles/%s" rel="nofollow noopener">%s</a></td>' % (
                 r['steamid'], html.escape(who(r['steamid'], accts)))
-            body.append('<tr>%s<td><a href="%s/board?map=%s&amp;track=%d">%s</a></td><td>%s</td>'
+            body.append('<tr>%s<td><a href="%s/board?%s">%s</a></td><td>%s</td>'
                         '<td class="n"><a href="%s/run/%d">%s</a></td>%s<td>%s</td><td><span class="b %s">%s</span></td><td>%s</td></tr>' % (
-                            '<td class="n">%d</td>' % (i + 1) if ranked else '', base, urllib.parse.quote(r['map']), r['track'],
-                            html.escape(r['map']), course(r['track']), base, r['id'], fmt_time(r['ticks'] * TICK), player,
+                            '<td class="n">%d</td>' % (i + 1) if ranked else '', base, course_link(r['map'], r['track'], r['leg']),
+                            html.escape(r['map']), course(r['track'], r['leg']), base, r['id'], fmt_time(r['ticks'] * TICK), player,
                             html.escape(r['tool']) or '&ndash;', r['state'], label(r), day_of(r['uploaded_at'])))
         return '<div class="wrap"><table>%s%s</table></div>' % (head, ''.join(body))
 
@@ -980,7 +996,7 @@ def create_app(store, account_db, zone_dirs, base_url, http=steam.http, clock=ti
             recent, accts = recent_rows(db)
             mine = db.execute('SELECT ' + LIST + ' FROM runs WHERE steamid = ? ORDER BY id DESC LIMIT 50', (sid,)).fetchall() if sid else []
         # P1700 (Lex): the map first, then the upload
-        out = [INTRO, '<h2>1. Pick a map</h2>' + map_finder() + '<p class="fine">Then its main course or a bonus.</p>',
+        out = [INTRO, '<h2>1. Pick a map</h2>' + map_finder() + '<p class="fine">Then Main, a stage or a bonus.</p>',
                '<h2>2. Upload your run</h2>' + upload_card(sid)]
         if mine:
             out.append('<h2>Your uploads</h2>' + runs_table(mine, accts, mine=True))
@@ -989,32 +1005,34 @@ def create_app(store, account_db, zone_dirs, base_url, http=steam.http, clock=ti
 
     @app.get(base + '/board')
     def board_page():
-        mapname, track = course_args()
-        if mapname is None: return refuse('Name a map (letters, digits, _ . + -).', 400)
+        mapname, track, leg = course_args()
+        if mapname is None: return refuse('Name a valid map, track and stage.', 400)
         with connect(store) as db:
-            both, old = two_boards(db, mapname, track), request.args.get('old') == '1'
-            rows, accts = board_rows(db, mapname, track, old)
-            have = {r[0] for r in db.execute("SELECT DISTINCT track FROM runs WHERE map = ? AND state = 'shown'", (mapname,))}
+            both, old = two_boards(db, mapname, track, leg), request.args.get('old') == '1'
+            rows, accts = board_rows(db, mapname, track, leg, old)
+            have = {tuple(r) for r in db.execute("SELECT DISTINCT track, leg FROM runs WHERE map = ? AND state = 'shown'", (mapname,))}
         info = maps_known().get(mapname)
         tier, stages, bonuses, thumb = info if info else (0, 0, 0, '')
-        tracks = sorted(set(range(bonuses + 1)) | have | {track})     # Main, its bonuses, and any course with runs
-        chips = ''.join('<a class="chip" href="%s/board?map=%s&amp;track=%d"%s>%s</a>' % (
-            base, urllib.parse.quote(mapname), t, ' aria-current="page"' if t == track else '', course(t)) for t in tracks)
+        have.update((t, 0) for t in range(bonuses + 1))
+        if stages > 1: have.update((0, n) for n in range(1, min(stages, MAX_LEG) + 1))
+        chips = ''.join('<a class="chip" href="%s/board?%s"%s>%s</a>' % (
+            base, course_link(mapname, t, n), ' aria-current="page"' if (t, n) == (track, leg) else '', course(t, n))
+            for t, n in sorted(have | {(track, leg)}))
         facts = ', '.join(x for x in ('tier %d' % tier if tier else '', '%d stages' % stages if stages > 1 else 'linear' if info else '',
                                        '%d bonus%s' % (bonuses, 'es' if bonuses != 1 else '') if bonuses else '') if x)
         card = ('<div class="card mapcard">%s<div><h2 class="mapname">%s</h2><p class="lede">%s</p></div></div>' % (
             '<img src="/ftesurf/media/thumbs/%s.jpg" alt="">' % thumb if thumb else '', html.escape(mapname),
             html.escape(facts) if facts else ('not in the map list' if not info else '')))
-        note = ('<p class="fine">TAS uploads are whole courses: the main course from its start (all %d stages) or a bonus.</p>'
+        note = ('<p class="fine">Main covers all %d stages. Individual stages have separate times. The .rec header selects the board.</p>'
                 % stages if stages > 1 else '')
         # the front page's text and steps (Lex, 21 Nov: the map page had lost the top text, and the map comes first)
-        return page('%s %s' % (mapname, course(track)), INTRO + '<h2>1. Pick a map</h2>' + map_finder(mapname) + card
+        return page('%s %s' % (mapname, course(track, leg)), INTRO + '<h2>1. Pick a map</h2>' + map_finder(mapname) + card
                     + '<div class="chips">%s</div>' % chips + note
                     + '<h2>2. Upload your run</h2>' + upload_card(session())
                     + '<h2>%s %s</h2><p class="lede">Uploaded TAS runs, best per player. Times are the file\'s own clock at 66.67 tick.</p>\n%s%s'
-                    % (html.escape(mapname), course(track), '<div class="chips">%s</div>' % ''.join(
-                        '<a class="chip" href="%s/board?map=%s&amp;track=%d%s"%s>%s</a>' % (
-                            base, urllib.parse.quote(mapname), track, '&amp;old=1' if o else '',
+                    % (html.escape(mapname), course(track, leg), '<div class="chips">%s</div>' % ''.join(
+                        '<a class="chip" href="%s/board?%s%s"%s>%s</a>' % (
+                            base, course_link(mapname, track, leg), '&amp;old=1' if o else '',
                             ' aria-current="page"' if o == old else '', t)
                         for o, t in ((False, 'New movement'), (True, 'Before the new movement'))) if both else '',
                        runs_table(rows, accts, ranked=True)))
@@ -1037,11 +1055,14 @@ def create_app(store, account_db, zone_dirs, base_url, http=steam.http, clock=ti
 
     @app.get(base + '/api/board')
     def board_api():
-        mapname, track = course_args()
-        if mapname is None: return refuse('map and track required', 400)
+        mapname, track, leg = course_args()
+        if mapname is None: return refuse('invalid map, track or stage', 400)
+        if leg and not stages_ready(): return refuse('Stage uploads are not ready yet.', 503)
         with connect(store) as db:
-            rows, accts = board_rows(db, mapname, track, request.args.get('old') == '1')
-        return jsonify(ok=1, map=mapname, track=track, runs=[row_json(r, accts) for r in rows])
+            rows, accts = board_rows(db, mapname, track, leg, request.args.get('old') == '1')
+        result = dict(ok=1, map=mapname, track=track, runs=[row_json(r, accts) for r in rows])
+        if leg: result['leg'] = leg
+        return jsonify(result)
 
     @app.get(base + '/api/recent')
     def recent_api():
@@ -1075,7 +1096,7 @@ def create_app(store, account_db, zone_dirs, base_url, http=steam.http, clock=ti
         nums = ''.join('<tr><th>%s</th><td>%s</td></tr>' % (html.escape(k.replace('_', ' ')), html.escape(str(v)))
                        for k, v in st.items())
         inner = ['<h1>%s <span class="lede">%s &middot; %s</span></h1>' % (
-                     fmt_time(r['ticks'] * TICK), html.escape(r['map']), course(r['track'])),
+                     fmt_time(r['ticks'] * TICK), html.escape(r['map']), course(r['track'], r['leg'])),
                  '<p>By <a href="https://steamcommunity.com/profiles/%s" rel="nofollow noopener">%s</a>%s, uploaded %s. '
                  '<span class="b %s">%s</span></p>' % (
                      r['steamid'], html.escape(who(r['steamid'], accts)),
@@ -1085,8 +1106,8 @@ def create_app(store, account_db, zone_dirs, base_url, http=steam.http, clock=ti
             r['verdict'], r['verdict'], '<ul class="why">%s</ul>' % why if why else
             '<p class="fine">Every checked tick is inside the movement limits and the zones were visited in order.</p>'))
         inner.append('<div class="card wrap stats"><table>%s</table></div>' % nums)
-        inner.append('<p><a href="%s/run/%d.rec">Download the .rec</a> &middot; <a href="%s/board?map=%s&amp;track=%d">Course board</a></p>'
-                     % (base, r['id'], base, urllib.parse.quote(r['map']), r['track']))
+        inner.append('<p><a href="%s/run/%d.rec">Download the .rec</a> &middot; <a href="%s/board?%s">Course board</a></p>'
+                     % (base, r['id'], base, course_link(r['map'], r['track'], r['leg'])))
         inner.append('<p class="fine">Compare it with another run: <code>python3 tools/runcompare.py ref.rec this.rec</code> '
                      '(World of Surf repository).</p>')
         return page('%s %s' % (r['map'], fmt_time(r['ticks'] * TICK)), '\n'.join(inner))
@@ -1497,8 +1518,9 @@ def create_app(store, account_db, zone_dirs, base_url, http=steam.http, clock=ti
         if not MAPNAME.fullmatch(mapname): return refuse('The header names no usable map.', 400)
         track = tp.hdr_int(hdr, 'track', -1) if 'track' in hdr else 0
         if not 0 <= track <= MAX_TRACK: return refuse('The header names no usable track.', 400)
-        if tp.hdr_int(hdr, 'leg') or tp.hdr_int(hdr, 'startseg'):
-            return refuse('This board takes whole courses: a stage leg (leg or startseg in the header) cannot be uploaded.', 400)
+        leg = tp.stage_leg(hdr, track)
+        if leg is None: return refuse('Invalid stage: check leg, startseg and track.', 400)
+        if leg and not stages_ready(): return refuse('Stage uploads are not ready yet.', 503)
         runid = (hdr.get('runid') or '').strip().lower()   # P1798: importer lines are no claim; the motion check below decides
         rates = []
         for k in ('movetickrate', 'tickrate'):   # movetickrate 0 is "no engine value" (grammar)
@@ -1550,6 +1572,8 @@ def create_app(store, account_db, zone_dirs, base_url, http=steam.http, clock=ti
                                                 't': None, 'what': '%d more not listed' % more}]
         if res['verdict'] == tp.FAIL:
             return refuse('The physics check refused it.', 422, reasons)
+        if leg and res.get('leg') != leg:  # even a no-review service must see both endpoints
+            return refuse('Could not verify this stage against the map zones.', 422)
         series, trail = unpack_sig(sig)
         # P1798 reviews 4-5: the start and finish the checker vouched for -- zones, no start/end-zone note, nothing it
         # dropped (tasplaus keeps 200 notes and the zone ones come last), not suspect (a jump or gap into the end zone),
@@ -1557,14 +1581,15 @@ def create_app(store, account_db, zone_dirs, base_url, http=steam.http, clock=ti
         zone_sure = (bool(zones) and not res.get('unlisted') and not res.get('crashed') and not res.get('suspect', True)
                      and not any(k in (r.get('what') or '') for r in res['reasons']
                                  for k in ('no zones', 'start zone', 'never reaches', 'reaches the end zone')))
-        state = 'held' if review and res['verdict'] != tp.PASS else 'shown'   # P1871: suspect and crashed shown, labelled
+        # No final sample to show a watcher: a native terminal warp needs individual review.
+        state = 'held' if res.get('warp_finish') or (review and res['verdict'] != tp.PASS) else 'shown'
         lo, hi = end - max(30, end // 10), end + max(30, end // 10)
         # At most COPY_PER_PLAYER nearest in length per other account, shown and removed ones first: a few
         # accounts' parked runs cannot push the run being copied out of the candidates (review 4).
         # Without sig: selected under ORDER BY ... LIMIT the blobs went to a temp file (review 6: 60 x 7 MB); with_sigs
         # reads them one at a time as copy_of goes.
         course_sql = ('SELECT r.id, r.steamid, r.state FROM (SELECT id, ticks, state, ROW_NUMBER() OVER'
-                      ' (PARTITION BY steamid ORDER BY ABS(ticks - ?), id) AS rk FROM runs WHERE map = ? AND track = ?'
+                      ' (PARTITION BY steamid ORDER BY ABS(ticks - ?), id) AS rk FROM runs WHERE map = ? AND track = ? AND leg = ?'
                       " AND ticks BETWEEN ? AND ? AND (steamid != ? OR state = 'removed') AND id > ?) c"
                       ' JOIN runs r ON r.id = c.id WHERE c.rk <= %d'
                       " ORDER BY c.state IN ('shown', 'removed') DESC, ABS(c.ticks - ?), c.id LIMIT %d"
@@ -1577,9 +1602,9 @@ def create_app(store, account_db, zone_dirs, base_url, http=steam.http, clock=ti
 
         def own_rows(db, states, after=0, earliest=False):
             order = 'id' if earliest else 'ABS(ticks - ?), id'   # earliest: the first match is the oldest (review 9)
-            return with_sigs(db, db.execute('SELECT id FROM runs WHERE steamid = ? AND map = ? AND track = ? AND ticks BETWEEN ? AND ?'
+            return with_sigs(db, db.execute('SELECT id FROM runs WHERE steamid = ? AND map = ? AND track = ? AND leg = ? AND ticks BETWEEN ? AND ?'
                                             ' AND state IN (%s) AND id > ? ORDER BY %s LIMIT ?' % (','.join('?' * len(states)), order),
-                                            (sid, mapname, track, lo, hi) + states + (after,) + (() if earliest else (end,)) + (COPY_PER_PLAYER,)))
+                                            (sid, mapname, track, leg, lo, hi) + states + (after,) + (() if earliest else (end,)) + (COPY_PER_PLAYER,)))
 
         def owns_motion(db):
             """(shown, held id): whether the uploader has a SHOWN run of this motion (the same samples, or a copy match
@@ -1618,7 +1643,7 @@ def create_app(store, account_db, zone_dirs, base_url, http=steam.http, clock=ti
                       if not theirs_removed(x)), None)
             why = None
             if r is None:
-                cand = [tuple(x) for x in db.execute(course_sql, (end, mapname, track, lo, hi, sid, after, end))]
+                cand = [tuple(x) for x in db.execute(course_sql, (end, mapname, track, leg, lo, hi, sid, after, end))]
                 cand = [x for x in cand if not theirs_removed(x)]
                 r, why = copy_of(series, trail, mask, with_sigs(db, cand))
             if r is not None and r['state'] == 'removed':
@@ -1636,7 +1661,7 @@ def create_app(store, account_db, zone_dirs, base_url, http=steam.http, clock=ti
             return refuse('The checker is busy; try again in a minute.', 503)
         try:
             try:
-                pub, pub_why = public_copy(series, trail, mask, public_replays(mapname, track, end, sid, runid))
+                pub, pub_why = public_copy(series, trail, mask, public_replays(mapname, track, leg, end, sid, runid))
                 pub_why = pub_why and 'public replays: ' + pub_why
             except Unavailable as e:
                 pub, pub_why = None, 'not compared with the public replays: %s' % e
@@ -1659,7 +1684,7 @@ def create_app(store, account_db, zone_dirs, base_url, http=steam.http, clock=ti
                           ' upload.' % (pub['name'] or 'another player', PUB_KINDS[pub['kind']], pub['id']), 409)
         if copy is not None and not isinstance(copy, str): return copy
         record, record_why = None, None
-        try: record = course_record(mapname, track)
+        try: record = course_record(mapname, track, leg)
         except Unavailable as e: record_why = str(e)
         path = rec_path(store, sha)
         path.parent.mkdir(mode=0o700, exist_ok=True)
@@ -1676,14 +1701,14 @@ def create_app(store, account_db, zone_dirs, base_url, http=steam.http, clock=ti
                 # known (surfd's record, or the best upload shown here) waits for the owner. A run held for
                 # physics carries the note too, so an approval knows it makes a record.
                 mine = end * TICK * 1000
-                shown = db.execute("SELECT MIN(ticks) FROM runs WHERE map = ? AND track = ? AND state = 'shown'",
-                                   (mapname, track)).fetchone()[0]
+                shown = db.execute("SELECT MIN(ticks) FROM runs WHERE map = ? AND track = ? AND leg = ? AND state = 'shown'",
+                                   (mapname, track, leg)).fetchone()[0]
                 known = [x for x in (record, shown * TICK * 1000 if shown else None) if x]
                 best = min(known) if known else None
                 # The uploader's own shown motion again is not a new time -- unless it claims a faster finish
                 # than that run showed: the same samples may end anywhere the end-zone slack allows (review 5).
                 again_ticks = db.execute("SELECT MIN(ticks) FROM runs WHERE steamid = ? AND samples_sha = ? AND state = 'shown'"
-                                         " AND map = ? AND track = ?", (sid, digest, mapname, track)).fetchone()[0]
+                                         " AND map = ? AND track = ? AND leg = ?", (sid, digest, mapname, track, leg)).fetchone()[0]
                 if again_ticks is not None and end >= again_ticks:
                     record_why, best = None, mine - 1
                 why = ('the course record could not be read (%s)' % record_why if record_why else
@@ -1707,11 +1732,11 @@ def create_app(store, account_db, zone_dirs, base_url, http=steam.http, clock=ti
                     return refuse('The upload store is full; try again later.', 507)
                 unchecked = int(state == 'shown' and any(x['level'] == tp.HOLD for x in reasons))   # P1716
                 cur = db.execute('INSERT INTO runs(sha, samples_sha, steamid, map, track, ticks, verdict, state, reasons,'
-                                 ' stats, tool, size, uploaded_at, sig, unchecked, mover)'
-                                 ' VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                                 ' stats, tool, size, uploaded_at, sig, unchecked, mover, leg)'
+                                 ' VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                                  (sha, digest, sid, mapname, track, end, res['verdict'], state,
                                   json.dumps(reasons), json.dumps(res['stats']), tool, len(body), now, sig, unchecked,
-                                  mover_in(body[:HEADER_MAX])))
+                                  mover_in(body[:HEADER_MAX]), leg))
                 rid = cur.lastrowid
                 kept(db, sid, len(body) + len(sig), now)
                 tmp = path.with_name(path.name + '.%s.tmp' % secrets.token_hex(4))
@@ -1739,7 +1764,7 @@ def create_app(store, account_db, zone_dirs, base_url, http=steam.http, clock=ti
                     if not db.execute('SELECT 1 FROM runs WHERE sha = ?', (sha,)).fetchone(): path.unlink()
         if wants_json():
             return jsonify(ok=1, id=rid, state=state, verdict=res['verdict'], unchecked=unchecked, reasons=reasons, time=round(end * TICK, 3),
-                           map=mapname, track=track, page='%s/run/%d' % (base_url.rstrip('/'), rid))
+                           map=mapname, track=track, leg=leg, page='%s/run/%d' % (base_url.rstrip('/'), rid))
         return redirect('%s/run/%d' % (base, rid), 303)
 
     return app
@@ -1791,7 +1816,7 @@ def main(argv=None):
             for r in db.execute(q, ((a.state,) if where == ' WHERE state = ?' else ()) + (a.limit,)):
                 print('%5d %-8s %-4s %s %-28s %-8s %9s  %s  %s' % (
                     r['id'], 'unchckd' if r['state'] == 'shown' and r['unchecked'] and not r['reviewed_at'] else r['state'],
-                    r['verdict'], day_of(r['uploaded_at']), r['map'], course(r['track']),
+                    r['verdict'], day_of(r['uploaded_at']), r['map'], course(r['track'], r['leg']),
                     fmt_time(r['ticks'] * TICK), r['steamid'], r['tool']))
             return 0
         r = db.execute('SELECT ' + ROW + ', samples_sha FROM runs WHERE id = ?', (a.id,)).fetchone()

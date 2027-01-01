@@ -2,11 +2,13 @@
 import json
 import os
 import re
+from pathlib import Path
 from werkzeug.middleware.proxy_fix import ProxyFix
 from tasupd import create_app
 
 app = create_app(os.environ['TASUPD_STORE'], os.environ['TASUPD_ACCOUNTS'],
                  [d for d in os.environ['TASUPD_ZONES'].split(os.pathsep) if d], os.environ['TASUPD_URL'],
+                 stages_ready=Path(__file__).resolve().with_name('stages.ready').is_file,
                  map_cfg_dirs=[d for d in os.environ.get('TASUPD_MAPCFG', '').split(os.pathsep) if d],
                  # P1696: the csprogs whose proofs the game's upload takes
                  game_files=json.loads(os.environ.get('TASUPD_GAMES', '[]')),

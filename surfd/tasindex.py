@@ -16,7 +16,7 @@ little, is a new upload to tasupd. A row of ours whose upload is no longer the o
 lobby recording now beats, is taken out, and the slot refilled from the player's best unrejected lobby replay, as
 surfd.restand does -- on the board the row was on, so a row boardarchive (or, on --withdraw, a ban) parked is refilled
 there and comes back with it. Banned accounts are left to accounts.ban_rows; an upload whose row surfd set aside is
-not filed again. No state: the courses looked at are every (map, track, player) the store has ever held, read by
+not filed again. No state: the courses looked at are every (map, track, leg, player) the store has ever held, read by
 primary key; the write lock is taken only when something changes. --full also scans surfd.db for strays (before the
 lock); --withdraw takes every upload row off (rollback; a lobby row an upload took the place of is refilled from its
 recording, so roll P2461 back with its own --withdraw before an older tasindex runs: those refill only the live
@@ -100,7 +100,7 @@ REP_UPSERT = ('INSERT INTO replays (%s) VALUES (%s) ON CONFLICT(map, track, leg,
               % (', '.join(RCOLS), ','.join('?' * len(RCOLS))))
 # A 'tasup' row no board row names; a rejected one stays (even on --withdraw): the reject keys on its id. P2461: so
 # does one with another review while its upload is shown (sync), so a refiled upload finds it again (REP_UPSERT's leaf).
-UNNAMED = ("SELECT p.id, p.map_dir, p.track, p.leaf, p.runid, p.sha,"
+UNNAMED = ("SELECT p.id, p.map_dir, p.track, p.leg, p.leaf, p.runid, p.sha,"
            ' EXISTS (SELECT 1 FROM reviews w WHERE w.replay_id = p.id) AS reviewed'
            " FROM replays p WHERE p.kind = 'tasup' AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.replay_id = p.id)"
            ' AND NOT ' + REJECTED_SQL)
@@ -121,8 +121,9 @@ def default_tasup_dir(surfd_db):
     return os.path.join(os.path.dirname(os.path.abspath(surfd_db)), 'tasup')
 
 
-def leg_dir(track):
-    """surfd.leg_dir(track, 0): tasupd uploads are whole courses."""
+def leg_dir(track, leg=0):
+    """surfd.leg_dir for uploadable courses (no bonus stages)."""
+    if leg: return 'stage_%d' % leg
     return 'main' if track <= 0 else 'bonus_%d' % track
 
 
@@ -132,7 +133,7 @@ def rec_path(store, sha):
 
 
 def copy_path(tasup_dir, key, up):
-    return os.path.join(tasup_dir, key[0], leg_dir(key[1]), LEAF % (up[0], up[3][:16]))
+    return os.path.join(tasup_dir, key[0], leg_dir(key[1], key[2]), LEAF % (up[0], up[3][:16]))
 
 
 def game_finds_begin(data):
@@ -341,8 +342,9 @@ def read_store(store):
     a note counts) or the owner approved it -- not a physics HOLD or a crashed check shown unapproved (P1871)."""
     db = connect(store, readonly=True)
     try:
-        mover = 'mover' if 'mover' in {r[1] for r in db.execute('PRAGMA table_info(runs)')} else '0 AS mover'
-        rows = db.execute('SELECT id, steamid, map, track, ticks, uploaded_at, state, sha, verdict, reviewed_at, ' + mover +
+        cols = {r[1] for r in db.execute('PRAGMA table_info(runs)')}
+        extra = ', '.join(c if c in cols else '0 AS ' + c for c in ('mover', 'leg'))
+        rows = db.execute('SELECT id, steamid, map, track, ticks, uploaded_at, state, sha, verdict, reviewed_at, ' + extra +
                           ' FROM runs ORDER BY ticks, id').fetchall()
     finally:
         db.close()
@@ -351,7 +353,9 @@ def read_store(store):
         mp = (r['map'] or '').lower()
         if not MAPNAME.match(mp) or '..' in mp or not 0 <= r['track'] <= MAX_TRACK:
             continue
-        key = (mp, r['track'], r['steamid'])
+        if type(r['leg']) is not int or not 0 <= r['leg'] <= 63 or (r['track'] and r['leg']):
+            continue
+        key = (mp, r['track'], r['leg'], r['steamid'])
         keys.add(key)
         if r['state'] == 'shown' and r['ticks'] > 0:
             best.setdefault(key, []).append((r['id'], r['ticks'], r['uploaded_at'], (r['sha'] or '').lower(),
@@ -395,9 +399,9 @@ def plan(db, key, ups, name, banned=False, withdraw=False, rep_ok=lambda key, up
     shown (off the board, as restand takes a run)."""
     reps = {r['id']: (r['runid'], r['leaf'], r['rejected']) for r in db.execute(
         'SELECT p.id, p.runid, p.leaf, ' + REJECTED_SQL + ' AS rejected FROM replays p WHERE p.map = ? AND p.track = ?'
-        ' AND p.leg = 0 AND p.player = ? AND p.kind = ?', (key[0], key[1], key[2], KIND))}
-    rows = db.execute('SELECT rowid, * FROM runs WHERE map = ? AND track = ? AND leg = 0 AND style = ? AND player = ?',
-                      (key[0], key[1], STYLE, key[2])).fetchall()
+        ' AND p.leg = ? AND p.player = ? AND p.kind = ?', key + (KIND,))}
+    rows = db.execute('SELECT rowid, * FROM runs WHERE map = ? AND track = ? AND leg = ? AND style = ? AND player = ?',
+                      key[:3] + (STYLE, key[3])).fetchall()
     if one:
         rows = [r for r in rows if on_board(r['tier'], tier)]
     mine = [r for r in rows if ours(r, reps)]
@@ -406,18 +410,30 @@ def plan(db, key, ups, name, banned=False, withdraw=False, rep_ok=lambda key, up
         return []                           # accounts.ban_rows parks and restores their rows; withdraw takes ours
 
     def best_in(tier):                      # the player's best unrejected lobby recording on `tier`
-        return db.execute('SELECT p.* FROM replays p WHERE p.map = ? AND p.track = ? AND p.leg = 0 AND p.tier = ?'
+        return db.execute('SELECT p.* FROM replays p WHERE p.map = ? AND p.track = ? AND p.leg = ? AND p.tier = ?'
                           " AND p.style = ? AND p.player = ? AND p.kind = 'run' AND NOT " + REJECTED_SQL +
-                          ' ORDER BY p.millis, p.submitted, p.id LIMIT 1', (key[0], key[1], tier, STYLE, key[2])
+                          ' ORDER BY p.millis, p.submitted, p.id LIMIT 1', key[:3] + (tier, STYLE, key[3])
                           ).fetchone()
+    def waiting_stage(base):
+        # surfd.restage may have cleared a parent while the upload was faster.
+        # Its unrecorded split has no replay to reconstruct it from. Keep the
+        # whole row (including marks and mover) and check the parent again.
+        if not key[2]: return None
+        return db.execute("SELECT r.rowid, r.* FROM runs r WHERE r.map=? AND r.track=? AND r.leg=? AND r.style=?"
+                          " AND r.player=? AND r.replay_id=0 AND substr(r.tier,1,length(?))=? AND r.node!=?"
+                          " AND (r.runid IN ('','-') OR NOT EXISTS (SELECT 1 FROM replays p WHERE p.map=r.map"
+                          " AND p.track=r.track AND p.player=r.player AND p.runid=r.runid AND p.bound=1 AND "
+                          + REJECTED_SQL + ')) ORDER BY r.millis, r.submitted LIMIT 1',
+                          key[:3] + (STYLE, key[3], base + '^', base + '^', NODE)).fetchone()
+
     best = best_in(tier)                    # submit_run files a slower one with no row while ours stands
     stand = next((r for r in theirs if r['tier'] == tier), None)     # the player's lobby row on the board
     # After a reject of any TAS recording of theirs here, no upload stands over their lobby recordings, one standing
     # included (P1806's rule). The same run, edited by a tick or a header line, is a new upload (BACKLOG P2461).
     rejected = db.execute(                  # on this board (boardarchive moves lobby recordings, not upload copies)
-        'SELECT 1 FROM replays p WHERE p.map = ? AND p.track = ? AND p.leg = 0 AND p.tier = ? AND p.style = ?'
+        'SELECT 1 FROM replays p WHERE p.map = ? AND p.track = ? AND p.leg = ? AND p.tier = ? AND p.style = ?'
         " AND p.player = ? AND p.kind IN ('run', ?) AND " + REJECTED_SQL,
-        (key[0], key[1], tier, STYLE, key[2], KIND)).fetchone()
+        key[:3] + (tier, STYLE, key[3], KIND)).fetchone()
     want = cur = None
     kept = tried = False
     for up in ups:
@@ -426,7 +442,7 @@ def plan(db, key, ups, name, banned=False, withdraw=False, rep_ok=lambda key, up
         have = next((i for i, (ru, lf, _) in reps.items() if ru == RUNID % rid and lf == leaf), 0)
         if have and reps[have][2]:
             continue
-        w = dict(map=key[0], track=key[1], leg=0, tier=tier, style=STYLE, player=key[2], name=name, ticks=ticks,
+        w = dict(map=key[0], track=key[1], leg=key[2], tier=tier, style=STYLE, player=key[3], name=name, ticks=ticks,
                  tickrate=RATE, millis=int(round(ticks * 1000.0 / RATE)), flags=TF_TAS, node=NODE,
                  runid=RUNID % rid, submitted=at, replay_id=have, plat=0, pad=0, oldgame=0)
         if any(r['runid'] == w['runid'] and r['tier'] != tier for r in mine):
@@ -463,7 +479,11 @@ def plan(db, key, ups, name, banned=False, withdraw=False, rep_ok=lambda key, up
             out.append(('removed', r['rowid']))
             # surfd.restand's row for the slot, on its own board: a ban or boardarchive parks rows and recordings alike
             b = best if r['tier'] == tier else best_in(r['tier'])
-            if b is not None and (want is None or r['tier'] != tier):
+            if want is not None and r['tier'] == tier: continue
+            back = waiting_stage(r['tier'])
+            if back is not None and (b is None or (back['millis'], back['submitted']) <= (b['millis'], b['submitted'])):
+                out.append(('refilled', dict(back, tier=r['tier'], restore=back['rowid'])))
+            elif b is not None:
                 out.append(('refilled', dict({c: (b['id'] if c == 'replay_id' else '' if c == 'runid' else b[c])
                                               for c in COLS}, marks=b['marks'] if 'marks' in b.keys() else None, mover=b['mover'] if 'mover' in b.keys() else 0)))
     if want is not None:
@@ -485,9 +505,9 @@ def refillable(db, key, row, tier=TIER):
     no slower than the row, so a refill brings its time (or a faster one) back. A time with no recording (rep 0) has
     nothing to come back from."""
     return row['replay_id'] > 0 and db.execute(
-        'SELECT 1 FROM replays p WHERE p.id = ? AND p.map = ? AND p.track = ? AND p.leg = 0 AND p.tier = ?'
+        'SELECT 1 FROM replays p WHERE p.id = ? AND p.map = ? AND p.track = ? AND p.leg = ? AND p.tier = ?'
         " AND p.style = ? AND p.player = ? AND p.kind = 'run' AND p.millis <= ? AND NOT " + REJECTED_SQL,
-        (row['replay_id'], key[0], key[1], tier, STYLE, key[2], row['millis'])).fetchone() is not None
+        (row['replay_id'],) + key[:3] + (tier, STYLE, key[3], row['millis'])).fetchone() is not None
 
 
 def pass_order(keys, now):
@@ -540,10 +560,10 @@ def sync_once(store, surfd_db, dry_run=False, full=False, withdraw=False, log=pr
     try:
         if recheck:                         # every copy of ours, any board or kept: before P2461 none was checked
             named = set()                   # copies read here whose bytes are the row's sha256
-            for r in db.execute("SELECT map_dir, track, leaf, sha FROM replays WHERE kind = 'tasup'").fetchall():
+            for r in db.execute("SELECT map_dir, track, leg, leaf, sha FROM replays WHERE kind = 'tasup'").fetchall():
                 if not LEAF_RE.match(r['leaf'] or '') or is_refused(tasup_dir, r['sha']):
                     continue
-                path = os.path.join(tasup_dir, r['map_dir'] or '', leg_dir(r['track']), r['leaf'])
+                path = os.path.join(tasup_dir, r['map_dir'] or '', leg_dir(r['track'], r['leg']), r['leaf'])
                 try:
                     with open(path, 'rb') as f:
                         data = f.read()
@@ -562,8 +582,8 @@ def sync_once(store, surfd_db, dry_run=False, full=False, withdraw=False, log=pr
             sweep_copies(db, tasup_dir, log, 0, {u[3] for ups in best.values() for u in ups}, dry=dry_run)
             ghost = NotNamed(named)
         if full:
-            keys |= {(r['map'], r['track'], r['player']) for r in db.execute(
-                'SELECT DISTINCT map, track, player FROM runs WHERE node = ? AND leg = 0 AND style = ?', (NODE, STYLE))}
+            keys |= {(r['map'], r['track'], r['leg'], r['player']) for r in db.execute(
+                'SELECT DISTINCT map, track, leg, player FROM runs WHERE node = ? AND style = ?', (NODE, STYLE))}
         accts = {}
 
         def read_accounts(sids):
@@ -577,7 +597,7 @@ def sync_once(store, surfd_db, dry_run=False, full=False, withdraw=False, log=pr
         unread = {}                         # key -> ids of uploads this pass leaves unread (CHECK_BUDGET)
 
         def course(key, rep_ok):
-            sid = key[2]
+            sid = key[3]
             skip = unread.setdefault(key, set())
             later = []
             while True:
@@ -591,14 +611,14 @@ def sync_once(store, surfd_db, dry_run=False, full=False, withdraw=False, log=pr
                     need = {u[0] for u in ups if u[0] not in copied and not is_refused(tasup_dir, u[3], fresh)
                             and not has_copy(tasup_dir, key, u, ghost)}
                     standing = {r[0] for r in db.execute(
-                        'SELECT runid FROM runs WHERE map = ? AND track = ? AND leg = 0 AND style = ? AND player = ?'
-                        ' AND node = ?', (key[0], key[1], STYLE, key[2], NODE))}
+                        'SELECT runid FROM runs WHERE map = ? AND track = ? AND leg = ? AND style = ? AND player = ?'
+                        ' AND node = ?', key[:3] + (STYLE, key[3], NODE))}
                     if not need or any(RUNID % i in standing for i in need):
                         return [('deferred', None)]     # its own row's copy needs the read: left as it is
                     skip |= need
                     later = [('deferred', None)]
 
-        read_accounts({k[2] for k in keys})
+        read_accounts({k[3] for k in keys})
 
         def copy_once(key, up):
             if up[0] not in copied:
@@ -641,11 +661,13 @@ def sync_once(store, surfd_db, dry_run=False, full=False, withdraw=False, log=pr
             return n
         db.execute('BEGIN IMMEDIATE')
         accts.clear()                       # a ban or rename since the first read
-        read_accounts({k[2] for k in todo})
+        read_accounts({k[3] for k in todo})
         for key in todo:                    # planned again under the lock: surfd may have written since
             for a, arg in course(key, copy_known):
                 if a in ('removed', 'displaced'):
                     db.execute('DELETE FROM runs WHERE rowid = ?', (arg['rowid'] if a == 'displaced' else arg,))
+                elif a == 'refilled' and 'restore' in arg:
+                    db.execute('UPDATE runs SET tier=? WHERE rowid=?', (arg['tier'], arg['restore']))
                 elif a in ('added', 'updated', 'refilled'):
                     if arg['replay_id'] == -1:
                         arg = dict(arg, replay_id=add_replay(db, store, tasup_dir, key, filed(key, arg), arg))
@@ -655,20 +677,20 @@ def sync_once(store, surfd_db, dry_run=False, full=False, withdraw=False, log=pr
                         moverboard.set_mover(db, [arg[c] for c in COLS[:6]],
                                              arg['mover'] if a == 'refilled' else filed(key, arg)[5])
                     if a == 'refilled' and arg['marks'] is not None:
-                        db.execute('UPDATE runs SET marks = ? WHERE map = ? AND track = ? AND leg = 0 AND tier = ?'
+                        db.execute('UPDATE runs SET marks = ? WHERE map = ? AND track = ? AND leg = ? AND tier = ?'
                                    ' AND style = ? AND player = ?',
-                                   (arg['marks'],) + key[:2] + (arg['tier'], STYLE, key[2]))
+                                   (arg['marks'],) + key[:3] + (arg['tier'], STYLE, key[3]))
                 else:
                     continue
                 n[a] += 1
                 what = '' if not isinstance(arg, dict) else ' ' + (arg['runid'] or 'rep %d' % arg['replay_id'])
-                log('%s %s/%d %s%s' % ((a,) + key + (what,)))
+                log('%s %s/%d/%d %s%s' % ((a,) + key + (what,)))
                 why = whys.get(filed(key, arg)[0]) if a in ('added', 'updated') and arg['replay_id'] == 0 else None
                 if why and not warn_all:
                     log(why)                    # once: the pass that files the row without its replay
         for r in unnamed():                 # a copy no board row names any more
             db.execute('DELETE FROM replays WHERE id = ?', (r['id'],))
-            gone.append(os.path.join(tasup_dir, r['map_dir'], leg_dir(r['track']), r['leaf']))
+            gone.append(os.path.join(tasup_dir, r['map_dir'], leg_dir(r['track'], r['leg']), r['leaf']))
             n['unreps'] += 1
             log('unrep %s/%d %s' % (r['map_dir'], r['track'], r['leaf']))
         db.execute('ROLLBACK' if dry_run else 'COMMIT')
@@ -695,8 +717,8 @@ def sweep_copies(db, tasup_dir, log, min_age, shas=frozenset(), dry=False):
     a copy whose slot a lobby run took between the passes, a failed unlink, a crash before commit. Also REFUSED
     marks, as old, of a sha no shown upload (`shas`) and no 'tasup' replays row has (a parked row's copy keeps its).
     dry: unlink nothing."""
-    named = {(r['map_dir'], leg_dir(r['track']), r['leaf'])
-             for r in db.execute("SELECT map_dir, track, leaf FROM replays WHERE kind = 'tasup'")}
+    named = {(r['map_dir'], leg_dir(r['track'], r['leg']), r['leaf'])
+             for r in db.execute("SELECT map_dir, track, leg, leaf FROM replays WHERE kind = 'tasup'")}
     now = time.time()
 
     def entries(d, want):                   # names of real (not symlinked) dirs or files in d; errors logged
@@ -754,8 +776,8 @@ def add_replay(db, store, tasup_dir, key, up, row):
         size = -1
     vals = dict(row, map_dir=key[0], leaf=leaf, bytes=size, bound=0, sha=up[3], sha_at=row['submitted'], kind=KIND)
     db.execute(REP_UPSERT, [vals[c] for c in RCOLS])
-    return db.execute('SELECT id FROM replays WHERE map = ? AND track = ? AND leg = 0 AND leaf = ?',
-                      (key[0], key[1], leaf)).fetchone()[0]
+    return db.execute('SELECT id FROM replays WHERE map = ? AND track = ? AND leg = ? AND leaf = ?',
+                      key[:3] + (leaf,)).fetchone()[0]
 
 
 def main(argv=None):

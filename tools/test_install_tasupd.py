@@ -100,6 +100,7 @@ class Upgrade(unittest.TestCase):
 
     def fake_probe(self, commit, url=None):
         self.probes.append((commit, url))
+        self.assertFalse((t.RELEASES / NEW / 'stages.ready').exists())
         if self.fail_new and self.serving == NEW: raise RuntimeError('new release did not serve')
         if self.fail_old_after and self.serving == OLD and any(c[1:3] == ('/usr/bin/systemctl', 'restart') for c in self.calls):
             raise RuntimeError('old release did not serve either')
@@ -138,6 +139,7 @@ class Upgrade(unittest.TestCase):
         self.assertEqual(self.chains, [t.RELEASES.parent, t.RELEASES])
         self.assertTrue((t.ROOT / OLD).is_dir())
         self.assertIn('Upgraded', (new / 'UPGRADE.txt').read_text())
+        self.assertTrue((new / 'stages.ready').is_file())
         self.assertEqual((t.STATE / 'tasup.sqlite3').read_bytes(), b'db')
 
     def test_the_schema_step_runs_before_the_switch(self):
@@ -284,6 +286,7 @@ class Upgrade(unittest.TestCase):
         self.assertEqual(self.serving, OLD)                 # needs the rollback's daemon-reload, not only the file
         self.assertIn((None, '/usr/bin/systemctl', 'reset-failed', 'ftesurf-tasupd.service'), self.calls)
         self.assertIn('rolled back', (t.RELEASES / NEW / 'UPGRADE.txt').read_text())
+        self.assertFalse((t.RELEASES / NEW / 'stages.ready').exists())
 
     def test_a_rollback_whose_reload_fails_says_systemd_may_run_the_new_release(self):
         self.fail_new = self.fail_reload_after_switch = True

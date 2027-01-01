@@ -141,9 +141,9 @@ class TasIndex(unittest.TestCase):
         kw.setdefault('tasup_dir', S.TASUP_DIR)
         return T.sync(self.store, self.db, log=lambda s: None, **kw)
 
-    def board(self, mapname, track=0):
+    def board(self, mapname, track=0, leg=0):
         S._rate.clear()
-        r = self.client.get('/api/board', query_string=dict(map=mapname, track=track, leg=0, tier='community',
+        r = self.client.get('/api/board', query_string=dict(map=mapname, track=track, leg=leg, tier='community',
                                                             style='tas', limit=50))
         self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
         return [(x['player'], x['name'], x['ms'], x['rep']) for x in json.loads(r.get_data(as_text=True))['rows']]
@@ -255,6 +255,45 @@ class TasIndex(unittest.TestCase):
         self.assertEqual(self.board('surf_sandtrap2'), [(ROU, 'Rounin', 48165, 0)])
         self.assertEqual(self.sync(), dict(added=0, displaced=0, updated=0, removed=0, refilled=0, kept_lobby=0, skipped=0,
                                            deferred=0, reps=0, unreps=0, norep=1, unchecked=0))
+
+    def test_withdraw_restores_a_split_cleared_behind_an_upload(self):
+        parent = self.replay(ROU, 'surf_y', 0, 1000)
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE replays SET runid='parent', bound=1 WHERE id=?", (parent,))
+            db.execute(S._UPSERT_RUN, ('surf_y', 0, 1, 'community@parent', 'tas', ROU, 'Split', 450, 66.6667,
+                                       6750, 4718985, 'p27620', 'parent', 1795400000, 0, 0, 0, 0))
+        body = self.rec('surf_y', 300).replace(b'moves', b'leg 1\nstartseg 0\nmoves')
+        self.upload(ROU, 'surf_y', 0, 300, body=body)
+        with sqlite3.connect(self.store) as db: db.execute('UPDATE runs SET leg=1')
+        self.assertEqual(self.sync()['added'], 1)
+        with sqlite3.connect(self.db) as db:
+            db.row_factory = sqlite3.Row
+            S.restage(db, parent)
+            self.assertEqual(db.execute("SELECT tier FROM runs WHERE runid='parent'").fetchone()[0], 'community^parent')
+        self.assertEqual(self.sync(withdraw=True)['refilled'], 1)
+        self.assertEqual(self.board('surf_y', leg=1), [(ROU, 'Split', 6750, 0)])
+
+    def test_stage_slots_copies_recheck_and_withdrawal(self):
+        bodies = {}
+        for leg, ticks in [(0, 900), (1, 600), (2, 300)]:
+            body = self.rec('surf_y', ticks).replace(b'moves', b'leg %d\nstartseg %d\nmoves' % (leg, max(leg - 1, 0)))
+            rid = self.upload(ROU, 'surf_y', 0, ticks, body=body)
+            with sqlite3.connect(self.store) as db: db.execute('UPDATE runs SET leg=? WHERE id=?', (leg, rid))
+            bodies[leg] = body
+        self.assertEqual(self.sync()['added'], 3)
+        self.assertEqual(self.sync(recheck=True, full=True)['removed'], 0)
+        for leg, ms in [(0, 13500), (1, 9000), (2, 4500)]:
+            (sid, _, got, rep), = self.board('surf_y', leg=leg)
+            self.assertEqual((sid, got), (ROU, ms))
+            self.assertEqual(self.fetch(rep), (200, bodies[leg]))
+        with sqlite3.connect(self.store) as db: db.execute("UPDATE runs SET state='rejected' WHERE leg=1")
+        self.assertEqual(self.sync()['removed'], 1)
+        self.assertFalse(self.board('surf_y', leg=1))
+        self.assertEqual(len(self.board('surf_y')), 1)
+        self.assertEqual(len(self.board('surf_y', leg=2)), 1)
+        self.assertEqual(self.sync(withdraw=True)['removed'], 2)
+        self.assertFalse(self.rows())
+        self.assertFalse(list(Path(S.TASUP_DIR).rglob('*.rec')))
 
     def test_dry_run_writes_nothing(self):
         self.upload(ROU, 'surf_sandtrap2', 0, 3211)
@@ -1365,7 +1404,7 @@ class TasIndex(unittest.TestCase):
             self.sync()
         finally:
             T.plan = real
-        self.assertEqual(calls, [('surf_z', 0, ROU)])
+        self.assertEqual(calls, [('surf_z', 0, 0, ROU)])
         self.assertEqual(self.rows(), [])
 
     def test_withdraw_takes_a_banned_players_upload_row(self):

@@ -60,7 +60,7 @@ generation change, 127.0.0.1:8093; 8091 is the twitch bot).
   the owner instead: a match with a lobby TAS-style row, with a lobby row surfd hides (banned owner, rejected in
   review; never named), or an upload shorter than the replay it matches by more than the matcher's 16-tick shift
   window (a tool improving a seed run; within the window a copy's end line can simply be moved).
-  /api/health fails while a replay folder cannot be read; stage legs (`leg`/`startseg`) refused (whole courses only); the header must end within
+  /api/health fails while a replay folder cannot be read; stage legs originally refused (see P3069 below); the header must end within
   64 KB and the samples must be plain ASCII. The same file twice is refused. Another player's motion
   is HELD for the owner with "the motion of run N (another player's)", never shown (two bots on one
   course may converge, so it is not refused as an accusation): rounded motion, or velocities on the
@@ -222,7 +222,7 @@ Pushed: engine main c05e443e4 (tag patch-1712), game main 91a26c9f; Lex's dev in
 Asked whether a made-up wall-clipping record staying up until he notices was acceptable: "thats fine"; his 20 Nov rule
 stays "as long as the run makes sense physics wise". So tasupd shows at once: a PASS; a new record (the record rule's
 note says "published without review"); and a HOLD whose every note only says the checker could not see (tasplaus
-note(..., unseen=True): stage leg, native resume records, low decimals, too little movement, lost packets (gaps of 8
+note(..., unseen=True): native resume records, low decimals, too little movement, lost packets (gaps of 8
 ticks or fewer, still tested), whole multi-tick sample steps, no zones). A gap over 8 ticks is suspect: four review
 rounds kept finding room for a shortcut inside one, and our own runs have none. Those carry runs.unchecked = 1 (schema
 3) and read "not fully checked"; `tasupd.py list --state unreviewed` lists them and `approve` makes one "owner approved".
@@ -265,7 +265,7 @@ for the next surfd generation.
    board shows no community/TAS recording, by policy). Left: a link from such a row to its /tasup/run page.
 2. EXACT: native recordings with `in` rows re-simulated by pm_verify (sweep.py), shown with a
    "re-simulated" badge.
-3. tasplaus: map push volumes from the entity lump; stage legs (both HOLD today).
+3. tasplaus: map push volumes from the entity lump.
 4. Optional: a short public "make your own bot" page describing the `tas demo` row format.
 
 Lex, 20 Nov: Steam-linked uploaders only (answered the open question above).
@@ -275,6 +275,27 @@ INSTALLED 25 Nov 2026 (Lex's root run, `--upgrade-from 45aab35b`, source /srv/nv
 installer copied to /root/install_tasupd-a0cf6968.py): release /opt/ftesurf-tasupd/a0cf6968 (45aab35b kept as unit.prev's;
 b61c53ef removed). Checked live: X-Tasupd-Source a0cf6968, /tasup/api/health {"ok":1,"replays":3} (the service lists the
 three replay roots in its sandbox), unit carries TASUPD_REPLAYS. Next upgrade: --upgrade-from a0cf69682ea08fd2b9bdab3adc4f8468f8e734fb.
+
+## P3069: individual stages
+
+A sampled `.rec` still goes through the same upload form, sign-in and review. On a staged main, stage N has
+`track 0`, `leg N`, `startseg N-1` (zero based). Stage 1 is not Main. Its finish is the next stage's start;
+the last stage uses the map end. No stage on a linear map or bonus. Missing or inconsistent stage boundaries
+are refused. A native teleport at the finish without a final position sample must match the closing packet
+and the destination and always goes to review. Stage checks use the default standing hull and respect
+optional and unordered checkpoint rules; this is still a sample check, not re-simulation. Whole courses keep `leg 0` and `startseg 0`.
+Use `&leg=N` on `/tasup/board` and `/tasup/api/board`. Absent means whole course. A stage response must echo
+that leg, even for an empty board. The main board's TAS tab uses the same leg after the next index pass.
+
+Upgrade order matters: stop the timer and wait for the old job to finish as below. Install the matching
+stage-aware indexer **first**; it reads old stores as leg 0. Then upgrade tasupd with its matching checker.
+`init` adds a default-zero leg to old uploads (schema 4). The installed service needs `stages.ready` in its
+own release directory. The installer creates this only **after** both probes and outside automatic rollback;
+without it, stage board JSON and stage uploads return 503. Check both whole and stage API responses, then
+re-enable the new timer. Never start an old indexer or old web service on a store containing stage rows:
+they would interpret stages as Main. For rollback after any stage upload, stop writes and the timer, preserve
+the store and recordings, use this indexer's withdrawal procedure below and keep stage-aware readers until
+an operator has reconciled the new rows. A code-only downgrade is not safe.
 
 ## P1806: uploads on the main board's TAS tab (Lex 25 Nov: Rounin's sandtrap main "doesn't appear on the leaderboard")
 The TAS tab (web board, game boards) is surfd's community/tas rows; tasupd's uploads were only on /tasup/board.
@@ -286,7 +307,7 @@ of it, keeps it and the upload stays on /tasup/board -- the first review round s
 lose a better lobby run. (Superseded by P2461 below: the faster time wins.) A row whose upload stops being shown (removed, rejected, beaten by the player's own better
 upload) is taken out and the slot refilled from the player's best unrejected lobby replay (surfd.restand's rule).
 Banned accounts are left to accounts.ban_rows; an upload row surfd set aside is not filed again. No state file: it
-looks at every (map, track, player) tasupd's store has held, by primary key, and takes surfd's write lock only to
+looks at every (map, track, leg, player) tasupd's store has held, by primary key, and takes surfd's write lock only to
 write. Never imports surfd (its connect() migrates). A held upload reaches the board once the owner approves it.
 
 Install / upgrade (proto, no root; D=/srv/nvme/ftesurf-ops/tasindex, C=<commit>):

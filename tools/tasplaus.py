@@ -20,7 +20,7 @@ teleports by design and only the exact verifier (pm_verify) can judge them.
 Not known to it: collision. A path that ignores the map's walls at legal speeds passes
 (review 2: a made-up slide from the start box, 5.73 s against the 7.83 record), so the upload
 service holds any time faster than the course's record. Also unknown: push/booster volumes and
-stage-end teleporters (both HOLD), stage legs (HOLD), sv_accelerate other than 5 (ahop's 10 HOLDs
+stage-end teleporters (both HOLD), sv_accelerate other than 5 (ahop's 10 HOLDs
 on the ground rule).
 20 Nov, our own 111 recordings with samples: the energy HOLDs sit on
 surf_classics/classics2/sodacity/mesa (boosters), none on push-free maps.
@@ -161,6 +161,8 @@ class Run:
         self.odd_breaks = False
         self.samples = []    # (t, o[3], v[3])
         self.end = None
+        self.last_warp = self.last_input = self.horizon = None
+        self.ninputs = self.nwarps = 0
         self.decimals = 0    # the coarser of positions and velocities, each its most decimals (at most 6)
         self._dec = [0, 0]
         # Rounding of a 6-significant-digit printer (%g): z at -15123.4 is 0.05 coarse beside x, y at
@@ -227,12 +229,23 @@ def read(path=None, text=None, header_only=False):
                 run.hdr[tok[0]] = " ".join(tok[1:])
             continue
         if tok[0] == "end":
+            run.trailer = tok[1:7]
             try:
                 run.end = int(tok[1])
             except (IndexError, ValueError):
                 run.end = None
             continue
         if not is_sample(tok[0]):
+            # The native recorder can close before the final packet's sample.
+            # Retain just the final event, not a second copy of the input trace.
+            if tok[0] == 'in':
+                run.ninputs += 1
+                run.last_input = tok[1:3]
+            elif tok[0] == 'warp':
+                run.nwarps += 1
+                run.last_warp = (tok, len(run.samples), run.ninputs, run.end is None)
+            elif tok[0] == 'inend' and run.end is None:
+                run.horizon = tok[1:2]
             if tok[0] in NATIVE_STATE or len(run.records) < 64:   # not a million distinct words (review 9)
                 run.records.add(tok[0])
             continue
@@ -279,7 +292,7 @@ def read(path=None, text=None, header_only=False):
     return run
 
 
-def _zone_regions(zones, track):
+def _zone_regions(zones, track, leg=0):
     """[(label, region)] in visiting order for one track, end last; None if absent."""
     if not zones:
         return None
@@ -292,14 +305,28 @@ def _zone_regions(zones, track):
     if not t:
         return None
     z = t.get("zones", {})
+    segments = z.get('segments', [])
+    if leg:
+        # Stage 1 is distinct from the full run. A stage ends at the next
+        # stage's start; the last one ends at the map finish.
+        if track or len(segments) < 2 or not 1 <= leg <= len(segments):
+            return None
+        if not segments[leg - 1].get('checkpoints'): return None
+        if leg < len(segments):
+            following = segments[leg].get('checkpoints')
+            if not following: return None
+            z = dict(z, end=following[0])
+        segments = [segments[leg - 1]]
     seq = []
-    for si, seg in enumerate(z.get("segments", [])):
+    for si, seg in enumerate(segments):
         for ci, cp in enumerate(seg.get("checkpoints", [])):
+            if leg and ci and not seg.get('checkpointsRequired'): continue
             label = "start" if (si, ci) == (0, 0) else (
                 f"stage {si + 1}" if ci == 0 else f"checkpoint {si + 1}.{ci}")
             seq.append((label, cp.get("regions", [])))
     seq.append(("end", z.get("end", {}).get("regions", [])))
-    limit = bool(z.get("segments") and z["segments"][0].get("limitStartGroundSpeed"))
+    if leg and not all(_bbox(regions, 0) for _, regions in seq): return None
+    limit = bool(segments and segments[0].get("limitStartGroundSpeed"))
     return seq, limit
 
 
@@ -342,12 +369,86 @@ def _seg_dist(x, y, a, b):
     return math.hypot(x - (ax + u * dx), y - (ay + u * dy))
 
 
+def _stage_touch(a, b, region):
+    """Default timer sweep: feet to crown in Z, then the 32x32 footprint along the clipped segment."""
+    pts = region.get('points', [])
+    if len(pts) < 3: return False
+    bottom = float(region['bottom'])
+    lo, hi = bottom - 62, bottom + float(region['height'])
+    dz = b[2] - a[2]
+    if not dz:
+        if not lo <= a[2] <= hi: return False
+    else:
+        enter, leave = sorted(((lo - a[2]) / dz, (hi - a[2]) / dz))
+        enter, leave = max(0., enter), min(1., leave)
+        if enter > leave: return False
+        a, b = [tuple(x + (y - x) * t for x, y in zip(a, b)) for t in (enter, leave)]
+    x, y = a[:2]
+    u, v = b[:2]
+    if _in_poly(x, y, pts): return True
+    # A ring edge intersects the convex sweep iff their projections overlap
+    # on X, Y, the motion normal and the edge normal (separating axes).
+    for i, (p, q) in enumerate(pts):
+        r, s = pts[i - 1]
+        for nx, ny in ((1, 0), (0, 1), (v - y, x - u), (s - q, p - r)):
+            m, n = nx * x + ny * y, nx * u + ny * v
+            c, d = nx * p + ny * q, nx * r + ny * s
+            pad = 16 * (abs(nx) + abs(ny))
+            if max(m, n) + pad < min(c, d) or min(m, n) - pad > max(c, d): break
+        else:
+            return True
+    return False
+
+
+def _stage_contact(a, b, regions):
+    """Order two required contacts on one tick like SV_RequiredContact."""
+    if any(_stage_touch(a, a, r) for r in regions): return 0.
+    lo, hi = 0., 1.
+    for _ in range(12):
+        t = (lo + hi) / 2
+        mid = tuple(p + (q - p) * t for p, q in zip(a, b))
+        if any(_stage_touch(a, mid, r) for r in regions): hi = t
+        else: lo = t
+    return hi
+
+
+def _finish_warp(run):
+    """A native teleport after the last sample. Only evidence for review, not re-simulation."""
+    if not run.last_warp or not run.last_input: return None
+    w, n, inputs, before_end = run.last_warp
+    if not before_end or n != len(run.samples) or inputs != run.ninputs: return None
+    try:
+        version = hdr_int(run.hdr, 'FTESURF-REC')
+        if version < 7 or len(w) != (12 if version >= 9 else 10): return None
+        kind = 4 if version >= 9 else 3
+        if w[kind] not in ('tele', 'telerel') or w[1] != run.last_input[0]: return None
+        if version >= 9 and int(w[3]) != inputs - 1: return None
+        start = int(run.hdr['instart'].split()[1])
+        mt = int(w[2])
+        if mt != start + run.end or mt < int(run.last_input[1]): return None
+        if version >= 8 and run.horizon != [str(mt)]: return None
+        if int(run.trailer[1]) != n or [int(v) for v in run.trailer[4:6]] != [inputs, run.nwarps]: return None
+        dest = tuple(file_float(v) for v in w[kind + 1:kind + 4])
+        if all(abs(v) <= 1e6 for v in dest): return dest
+    except (KeyError, IndexError, ValueError):
+        return None
+
+
 def hdr_int(hdr, key, default=0):
     """The header's first word as an int, or `default` (absent, empty or not a number)."""
     w = (hdr.get(key, "").split() or [""])[0]
     # ASCII digits only: int() also reads Unicode digits, which the checker's ASCII copy of the header does
     # not (review 6: the service filed `track` U+0664 as bonus 4, the checker judged main)
     return int(w) if re.fullmatch(r"[+-]?[0-9]{1,18}", w) else default
+
+
+def stage_leg(hdr, track):
+    """The uploaded stage number, zero for a complete course, None for inconsistent headers."""
+    leg = hdr_int(hdr, 'leg', -1) if 'leg' in hdr else 0
+    startseg = hdr_int(hdr, 'startseg', -1) if 'startseg' in hdr else 0
+    if not 0 <= leg <= 63 or (track and leg) or startseg != max(0, leg - 1):
+        return None
+    return leg
 
 
 def _bbox(regions, pad):
@@ -422,11 +523,15 @@ def check(run, zones=None, maxvel=None):
         note(FAIL, None, "a sample is outside the world")   # also keeps x ** 2 below finite
         return out
     fin = run.end * rate
-    track, startseg = hdr_int(run.hdr, "track"), hdr_int(run.hdr, "startseg")
-    if startseg:
-        note(HOLD, None, f"stage leg (startseg {startseg}): this checker covers whole courses", unseen=True)
-        zones = None
-    zr = _zone_regions(zones, track)
+    track = hdr_int(run.hdr, 'track', -1) if 'track' in run.hdr else 0
+    leg = stage_leg(run.hdr, track)
+    if leg is None:
+        note(FAIL, None, 'inconsistent stage leg, track or startseg')
+        return out
+    zr = _zone_regions(zones, track, leg)
+    if leg and not zr:
+        note(FAIL, None, 'no matching stage start and finish in the course zones')
+        return out
     seq, limit_start = zr if zr else (None, False)
     if maxvel is None:
         maxvel = float((zones or {}).get("maxVelocity") or default_maxvel(run))
@@ -776,7 +881,15 @@ def check(run, zones=None, maxvel=None):
         note(HOLD, None, f"{offtick} sample steps are not one whole tick: the per-tick bounds cannot be applied"
              " (one sample a tick, please; native recordings need the exact verifier)", unseen=fractional <= allow)
 
-    # Zones: start, every checkpoint in order, finish.
+    # Stage runs use the selected segment's checkpoint rules, not the full
+    # course heuristic. Never sweep through a teleport to collect a gate.
+    def sweep(i):
+        b = win[i]
+        if i and disc(win[i - 1], b) <= POS_TOL * max(1, (b[0] - win[i - 1][0]) / rate) + DUCK_SHIFT[1]:
+            return win[i - 1][1], b[1]
+        return b[1], b[1]
+
+    # Zones: start, checkpoints, finish.
     t0s = min(s, key=lambda x: abs(x[0]))
     h0 = math.hypot(t0s[2][0], t0s[2][1])
     if seq is None:
@@ -785,9 +898,16 @@ def check(run, zones=None, maxvel=None):
         travel = lambda x: math.sqrt(sum(c * c for c in x[2])) * rate  # noqa: E731
         pad = lambda x: ZONE_PAD + travel(x)  # noqa: E731
         start_regs = seq[0][1]
-        inside = [rg for rg in start_regs if _inside(t0s[1], rg, EDGE_PAD + travel(t0s))]
+        if leg:
+            zero = min(range(len(win)), key=lambda j: abs(win[j][0]))
+            a, b = sweep(zero)
+            if zero == 0:  # leave tick, with no earlier sample
+                a = tuple(p - v * rate for p, v in zip(b, t0s[2]))
+            inside = [rg for rg in start_regs if _stage_touch(a, b, rg)]
+        else:
+            inside = [rg for rg in start_regs if _inside(t0s[1], rg, EDGE_PAD + travel(t0s))]
         if not inside:
-            note(HOLD, 0.0, "the clock starts outside the start zone")
+            note(FAIL if leg else HOLD, 0.0, "the clock starts outside the start zone")
         else:
             floors = [float(rg["bottom"]) for rg in inside if "bottom" in rg]
             floor = min(floors) if floors else t0s[1][2]
@@ -809,24 +929,48 @@ def check(run, zones=None, maxvel=None):
             # Nothing caps the start here, so the speed the recording opens with would be free.
             note(HOLD, win[0][0], f"opens already moving at {first:.0f} u/s on a course with no start speed limit")
         j = next((jj for jj, x in enumerate(win) if x[0] >= -1e-6), len(win))   # checkpoints count from t=0
+        first_timed, contact = j, 0.
+        ordered = leg and zones['tracks']['main']['zones']['segments'][leg - 1].get('checkpointsOrdered')
+        warp = _finish_warp(run) if leg and s[-1][0] < fin else None
         for lab, regs in seq[1:]:
             hit = None
-            for jj in range(j, len(win)):
+            for jj in range(first_timed if leg and not ordered and lab != 'end' else j, len(win)):
                 # The hull's half-width; and for the file's last sample, when the samples stop before the finish as
                 # our recorder's do, the travel of the ticks left (up to the 2 allowed; review 5/6: clean native
                 # runs read "never reaches end"). A file that goes on past its claimed finish gets none.
                 tail = min(2.0, (fin - s[-1][0]) / rate) if win[jj] is s[-1] and s[-1][0] < fin - 1e-6 else 0.0
+                if leg:
+                    if win[jj][0] > fin + 1e-6: break
+                    a, b = sweep(jj)
+                    if any(_stage_touch(a, b, r) for r in regs):
+                        if ordered and lab != 'end':
+                            at = _stage_contact(a, b, regs)
+                            if jj == j and at < contact: continue
+                            contact = at
+                        hit = jj
+                        break
+                    if tail and lab == 'end':
+                        if warp is not None:
+                            if any(_stage_touch(warp, warp, r) for r in regs):
+                                hit = jj
+                                out['warp_finish'] = True
+                                note(HOLD, fin, 'stage ends on a native teleport before its packet sample')
+                        elif not run.last_warp or run.last_warp[1] != len(s):
+                            projected = tuple(x + v * tail * rate for x, v in zip(b, win[jj][2]))
+                            if any(_stage_touch(b, projected, r) for r in regs): hit = jj
+                    continue
                 p = EDGE_PAD + travel(win[jj]) * tail if lab == "end" else pad(win[jj])
                 if any(_inside(win[jj][1], r, p) for r in regs):
                     hit = jj
                     break
             if hit is None:
-                note(HOLD, None, f"never reaches {lab}")
+                note(FAIL if leg else HOLD, None, f"never reaches {lab}")
                 break
-            j = hit
+            j = max(j, hit)
         else:
-            if win[j][0] < fin - 0.25:
-                note(HOLD, win[j][0], f"reaches the end zone at {win[j][0]:.3f}s, finish says {fin:.3f}s")
+            if win[j][0] < fin - (2 * rate + 1e-6 if leg else 0.25):
+                note(FAIL if leg else HOLD, win[j][0], f"reaches the end zone at {win[j][0]:.3f}s, finish says {fin:.3f}s")
+    if leg: out['leg'] = leg
     out["stats"] = {"finish": round(fin, 4), "ticks_checked": nchk, "jumps": njump,
                     "teleports": ntele, "duck_shifts": nduck, "clock_ratio": round(clock, 5) if clock else None, "start_speed": round(h0, 1),
                     "worst_air_ratio": round(worst_air, 3), "worst_ground_ratio": round(worst_ground, 3),

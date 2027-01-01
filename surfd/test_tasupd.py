@@ -1079,12 +1079,76 @@ class Service(unittest.TestCase):
         why = json.dumps(self.upload(c, rec(fast, fin) + b'\n').get_json()['reasons'])
         self.assertNotIn('sv_maxvelocity', why)
 
-    def test_stage_legs_refused(self):
+    def test_no_stage_upload_during_rollback_window(self):
+        marker = Path(self.tmp.name) / 'stages.ready'
+        self.app = svc.create_app(self.store, self.accounts, self.zdirs, BASE, http=self.fake_http, clock=self.clock,
+                                  stages_ready=marker.is_file)
         c, _ = self.sign_in(ALICE)
-        for extra in (b'leg 1\n', b'startseg 2\n'):
-            r = self.upload(c, rec().replace(b'track 0\n', b'track 0\n' + extra))
-            self.assertEqual(r.status_code, 400)
-            self.assertIn('whole courses', r.get_json()['error'])
+        url = '/tasup/api/board?map=synth'
+        self.assertEqual(c.get(url).status_code, 200)
+        self.assertEqual(c.get(url + '&leg=1').status_code, 503)
+        self.assertEqual(self.upload(c, rec(extra='leg 1')).status_code, 503)
+        marker.touch()
+        self.assertEqual(c.get(url + '&leg=1').status_code, 200)
+
+    def test_init_migrates_whole_courses_once(self):
+        c, _ = self.sign_in(ALICE)
+        rid = self.upload(c, rec()).get_json()['id']
+        with contextlib.closing(sqlite3.connect(self.store)) as db, db:
+            db.execute('DROP INDEX runs_leg')
+            db.execute('ALTER TABLE runs DROP COLUMN leg')
+            db.execute('PRAGMA user_version = 3')
+        svc.initialize(self.store)
+        svc.initialize(self.store)
+        self.assertEqual([r['id'] for r in c.get('/tasup/api/board?map=synth').get_json()['runs']], [rid])
+        self.assertFalse(c.get('/tasup/api/board?map=synth&leg=1').get_json()['runs'])
+
+    def test_invalid_stages_are_never_filed_as_main(self):
+        c, _ = self.sign_in(ALICE)
+        for extra in ('leg 2', 'startseg 2', 'leg 64\nstartseg 63', 'leg -1', 'leg nan'):
+            r = self.upload(c, rec(extra=extra))
+            self.assertEqual(r.status_code, 400, r.get_json())
+        self.assertEqual(self.upload(c, rec(extra='leg 1')).status_code, 422)  # linear
+        self.assertEqual(self.upload(c, rec(extra='leg 1', mapname='unknown')).status_code, 422)
+        self.assertEqual(self.upload(c, rec(extra='leg 1').replace(b'track 0', b'track 1')).status_code, 400)
+        self.assertEqual(c.get('/tasup/api/board?map=synth&track=1&leg=1').status_code, 400)
+        self.assertFalse(c.get('/tasup/api/board?map=synth').get_json()['runs'])
+
+    def test_stages_end_at_next_start_or_finish(self):
+        zones = fx.zones_for(fx.simulate()[0])
+        z = zones['tracks']['main']['zones']
+        first = z['segments'][0]
+        far = {'regions': [fx.box(12000, 12100, 0, 100, 0, 100)]}
+        z['segments'].append(dict(checkpoints=[z['end']]))
+        z['end'] = far
+        path = Path(self.zdirs[-1]) / 'synth.json'
+        path.write_text(json.dumps(zones))
+        self.surfd('UPDATE runs SET leg = 1')
+        c, _ = self.sign_in(ALICE)
+        r = self.upload(c, rec(extra='leg 1\nstartseg 0'))
+        j = r.get_json()
+        self.assertEqual((r.status_code, j.get('state'), j.get('leg')), (200, 'shown', 1), j)
+        url = '/tasup/api/board?map=synth&track=0'
+        self.assertFalse(c.get(url).get_json()['runs'])
+        doc = c.get(url + '&leg=1').get_json()
+        self.assertEqual(doc['leg'], 1)
+        self.assertEqual([(x['id'], x['leg'], x['course']) for x in doc['runs']], [(j['id'], 1, 'Stage 1')])
+        self.assertIn('track=0&amp;leg=1', c.get('/tasup/run/%d' % j['id']).get_data(as_text=True))
+        with c.get('/tasup/run/%d.rec' % j['id']) as reply:
+            self.assertIn(b'leg 1\nstartseg 0', reply.data)
+        second = rec(extra='leg 2\nstartseg 1')
+        self.assertEqual(self.upload(c, second).status_code, 422)  # relabelled Stage 1
+        self.assertFalse(c.get(url + '&leg=2').get_json()['runs'])
+        # Reuse the same sample path as the last stage in a second layout.
+        z['end'] = z['segments'][1]['checkpoints'][0]
+        z['segments'] = [dict(checkpoints=[far]), first]
+        path.write_text(json.dumps(zones))
+        self.surfd('UPDATE runs SET leg = 2')
+        j2 = self.upload(c, second).get_json()
+        self.assertEqual((j2.get('leg'), j2.get('state')), (2, 'shown'), j2)
+        self.assertEqual([x['id'] for x in c.get(url + '&leg=2').get_json()['runs']], [j2['id']])
+        self.assertEqual([x['id'] for x in c.get(url + '&leg=1').get_json()['runs']], [j['id']])
+        self.assertFalse(c.get(url).get_json()['runs'])
 
     def test_a_flood_of_addresses_does_not_refuse_everyone(self):
         saved, svc.HITS_MAX = svc.HITS_MAX, 5
@@ -1800,6 +1864,7 @@ class CourseFinder(Service):
     def test_a_staged_map_says_its_main_course_is_whole(self):
         h = self.app.test_client().get('/tasup/board?map=surf_staged').get_data(as_text=True)
         self.assertIn('all 6 stages', h)
+        self.assertIn('track=0&amp;leg=6">Stage 6</a>', h)
         self.assertIn('>Bonus 1</a>', h)
         self.assertNotIn('<img', h)                                             # no thumbnail id: no picture
 

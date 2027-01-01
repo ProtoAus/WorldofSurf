@@ -85,6 +85,60 @@ def verdict(rows, finish, zones=ZONES, **kw):
     return tp.check(tp.read(text=text(rows, finish, **kw)), zones)
 
 
+class Stage(unittest.TestCase):
+    def setUp(self):
+        self.rows, self.fin = simulate()
+        self.zones = zones_for(self.rows)
+        z = self.zones['tracks']['main']['zones']
+        self.seg = z['segments'][0]
+        self.following = z['end']
+        z['segments'].append(dict(checkpoints=[self.following]))
+        z['end'] = dict(regions=[box(10000, 10100, -100, 100, 0, 100)])
+
+    def test_gate_rules(self):
+        # Required but not ordered: the two regions are hit in reverse.
+        def gate(at):
+            x = next(o[0] for t, o, _ in self.rows if t >= at)
+            return dict(regions=[box(x, x + 3, -3000, 3000, -5000, 10000)])
+        cps = self.seg['checkpoints']
+        cps.extend((gate(.85), gate(.2)))
+        def run(): return verdict(self.rows, self.fin, self.zones, extra='leg 1')['verdict']
+        self.seg.update(checkpointsRequired=True, checkpointsOrdered=True)
+        self.assertEqual(run(), tp.FAIL)
+        self.seg['checkpointsOrdered'] = False
+        self.assertEqual(run(), tp.PASS)
+        cps.append(dict(regions=[box(20000, 20100, 0, 100, 0, 100)]))
+        self.assertEqual(run(), tp.FAIL)
+        self.seg['checkpointsRequired'] = False
+        self.assertEqual(run(), tp.PASS)
+
+    def test_default_hull_and_sweep(self):
+        overhead = box(15, 25, 15, 25, 62, 1)
+        self.assertTrue(tp._stage_touch((0, 0, 0), (0, 0, 0), overhead))
+        self.assertFalse(tp._stage_touch((0, 0, 64), (0, 0, 64), overhead))
+        self.assertTrue(tp._stage_touch((-80, 0, 0), (80, 0, 0), overhead))
+        self.assertFalse(tp._stage_touch((-80, 0, 0), (80, 0, 200), overhead))
+        self.assertFalse(tp._stage_touch((-80, -40, 0), (80, -40, 0), overhead))
+        contact = tp._stage_contact((-80, 0, 0), (80, 0, 0), [overhead])
+        self.assertAlmostEqual(contact, 79 / 160., places=3)
+
+    def test_native_teleport_closes_before_the_packet_sample(self):
+        self.following['regions'] = [box(5000, 5100, -80, 80, 0, 100)]
+        rows = [x for x in self.rows if x[0] < self.fin * RATE - 1e-6]
+        start, end = 200, 200 + self.fin
+        body = text(rows, self.fin, extra=f'leg 1\ninstart {start} {start}').replace('FTESURF-REC 5', 'FTESURF-REC 9')
+        body = body.split('\nend ')[0] + (f'\nin 100 {end-1} 0 0 0 0 0 0 0 0 0\n'
+            f'warp 100 {end} 0 tele 5050 0 0 0 0 0 0\ninend {end} 0\nend {self.fin} {len(rows)} 0 0 1 1 0 0 0 0\n')
+        def run(s): return tp.check(tp.read(text=s), self.zones)
+        result = run(body)
+        self.assertEqual(result['verdict'], tp.HOLD, result)
+        self.assertTrue(result['warp_finish'])
+        for bad in ('tele 3000', 'push 5050'):
+            self.assertEqual(run(body.replace('tele 5050', bad))['verdict'], tp.FAIL)
+        self.assertEqual(run(body.replace('warp 100', 'warp 97'))['verdict'], tp.FAIL)
+        self.assertEqual(run(body.replace(f'inend {end}', f'inend {end-1}'))['verdict'], tp.FAIL)
+
+
 class Synthetic(unittest.TestCase):
     def setUp(self):
         self.rows, self.fin = simulate()

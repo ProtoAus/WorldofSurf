@@ -392,6 +392,9 @@ def upgrade(a, blobs):
             raise RuntimeError(outcome) from e
     finally:
         for n, h in held.items(): signal.signal(n, h)
+    # Outside the rollback block: an older release would read stage rows as Main.
+    # If this fails the new service stays up with stage submissions disabled.
+    (new / 'stages.ready').touch(exist_ok=False)
     # the unit it replaced, as read: going back by hand (an older installer refuses the newer unit: ops review 2)
     try: (new / 'unit.prev').write_bytes(oldunit); (new / 'unit.prev').chmod(0o644)
     except OSError as e: say('(could not keep the old unit in %s: %s)' % (new / 'unit.prev', e))
@@ -559,6 +562,7 @@ def main():
         raise   # source, state, unit and backup stay for inspection (the snippet and zones go once the site is back)
     finally:
         for n, h in held.items(): signal.signal(n, h)
+    (release / 'stages.ready').touch(exist_ok=False)
     outcome = 'Installed the TAS upload service at %s/ (release %s)' % (PUBLIC_URL, release)
     record_install(release, outcome); say(outcome)   # a dropped session's terminal must not turn success into exit 1
 

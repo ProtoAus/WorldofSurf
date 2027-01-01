@@ -21,6 +21,9 @@
 
 ## next
 
+### P3069 Separate TAS times for each stage
+- Upload a single stage to the WOS TAS board and compare it with other runs of that stage. Stage 1 has its own times, separate from the full map.
+
 ## 0.2.26 2027-01-01
 
 ### P3068 Surf Analyser: see where a run went wrong, on the ramp itself
