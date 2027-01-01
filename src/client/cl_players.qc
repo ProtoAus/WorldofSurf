@@ -457,6 +457,8 @@ void(vector scr) Players_DrawHud =
 	bw = pad * 2 + nw + (showst ? sz + sw : 0) + (showt ? sz + tw : 0);
 	k = min(n, cap);
 	p = [scr_x * cvar("hud_players_x"), scr_y * cvar("hud_players_y"), 0];
+	if (HUD_Meets([p_x - bw, p_y], [p_x, p_y + lh * (k + 1)], ui_mi_lo, ui_mi_hi, ui_mi_at))
+		p_y = ui_mi_hi_y + ceil(sz * 0.4);
 	x = p_x - bw + pad;
 	y = p_y;
 	ty = floor((lh - 3 - sz) * 0.5);
@@ -504,6 +506,7 @@ void(vector scr) Players_DrawHud =
 	}
 	Font_Reset();
 	bw = max(bw, watchw);
+	ui_pl_lo = [p_x - bw, p_y];  ui_pl_hi = [p_x, p_y + lh * (k + 1 + spec)];  ui_pl_at = gettime(0);
 	HUD_Rect("players", [p_x - bw, p_y, 0], [bw, lh * (k + 1 + spec), 0], p);
 };
 
@@ -531,7 +534,7 @@ void() Players_RegisterCvars =
 	registercommand("players_status");
 	registercvar("hud_players", "1", CVAR_ARCHIVE);         // P1821
 	registercvar("hud_players_x", "0.9917", CVAR_ARCHIVE);
-	registercvar("hud_players_y", "0.24", CVAR_ARCHIVE);
+	registercvar("hud_players_y", "0.1442", CVAR_ARCHIVE);
 	registercvar("hud_players_size", "0", CVAR_ARCHIVE);
 	registercvar("hud_players_rows", "8", CVAR_ARCHIVE);
 	registercvar("hud_players_stage", "1", CVAR_ARCHIVE);

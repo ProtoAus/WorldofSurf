@@ -142,7 +142,7 @@ float  *kc_fkeys;               // keys pressed into a field: their releases are
 void() KC_Register =
 {
 	registercommand("config_menu");
-	registercvar("hud_keyhint",   "1",      CVAR_ARCHIVE);
+	registercvar("hud_keyhint",   "0",      CVAR_ARCHIVE);
 	registercvar("hud_keyhint_x", "0.0448", CVAR_ARCHIVE);
 	registercvar("hud_keyhint_y", "0.9582", CVAR_ARCHIVE);
 	BL_Register();

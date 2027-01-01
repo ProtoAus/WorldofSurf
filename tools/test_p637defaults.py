@@ -136,11 +136,14 @@ def grade(text, tree):
         check('layout', None, 'the editor\'s rectangles were not listed twice, or no screen size (%s, %s, %s)'
               % (bool(a), bool(b), size))
     else:
-        lost = [e for e in ELEMENTS if e not in a or e not in b]
+        # P3076: an element that is off, or a menu that is not up, has no outline
+        on = [e for e in ELEMENTS if e not in ('debug', 'saveloc', 'gfx', 'vote') and boot
+              and boot.get('hud_' + {'graph': 'linegraph'}.get(e, e), ('1',))[0] != '0']
+        lost = [e for e in on if e not in a or e not in b]
         moved = ['%s %s -> %s' % (e, a[e], b[e]) for e in differ(a, b)]
         check('setting the owner\'s whole saved layout by hand moves no element: the defaults are it',
               not moved and not lost, '%d elements compared%s%s' % (
-                  len(ELEMENTS) - len(lost), ('; moved: %s' % '; '.join(moved[:6])) if moved else '',
+                  len(set(a) & set(b)), ('; moved: %s' % '; '.join(moved[:6])) if moved else '',
                   ('; not listed: %s' % lost) if lost else ''))
         off = ['%s %s' % (e, a[e]) for e in ELEMENTS if e in a and e not in NOT_ITS_PLACE and
                (a[e][0] < -0.5 or a[e][1] < -0.5 or a[e][0] + a[e][2] > size[0] + 0.5
@@ -165,8 +168,8 @@ def grade(text, tree):
               '%d of %d read their old value%s' % (len(OLD) - len(bad), len(OLD),
                                                    ('; not: %s' % '; '.join(bad[:6])) if bad else ''))
         there = differ(a, c)
-        check('... and the old defaults are another layout', len(there) >= 8,
-              '%d of %d rectangles differ from the fresh game\'s: %s' % (len(there), len(ELEMENTS), ' '.join(there)))
+        check('... and the old defaults are another layout', len(there) * 2 >= len(set(a) & set(c)),
+              '%d of %d rectangles differ from the fresh game\'s: %s' % (len(there), len(set(a) & set(c)), ' '.join(there)))
     rs = reads(sec['reset']) if 'reset' in sec else None
     if not rs or not boot:
         check('reset', None, 'no settings read after the reset')

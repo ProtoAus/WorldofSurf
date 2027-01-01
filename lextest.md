@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## P3079: your HUD layout is everyone's (2 Jan)
+
+- Your own HUD should look as before. On a new install, or after **reset all** in the HUD editor, it should look like yours.
+- Three things are off or on for everyone now because they are for you: split list off, key hints off, run comparison on. Is no key hint right for somebody's first day?
+- Left as shipped: the Surf Adviser's tips (you have them on), your crash, snow and Christmas settings, and where you dragged the Settings, game mode, knife and player windows.
+
 ## P3078: eleven maps load again (2 Jan)
 
 - With 0.2.27 on the lobbies, pick bhop_corrida in the Maps list: a lobby goes there and you can play it. Before, that lobby went offline.

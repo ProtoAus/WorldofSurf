@@ -20,7 +20,7 @@ import pathlib
 import re
 import sys
 
-from p637_tables import CHANGED
+from p637_tables import TO_898 as CHANGED
 
 STAMP = re.compile(r'^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ', re.M)
 PARTNERS = {'hud_timer_x': '0.5', 'hud_speed_x': '0.5', 'hud_results_y': '0.5'}

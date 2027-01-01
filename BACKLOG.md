@@ -4704,6 +4704,8 @@ ENGINE_PATCHES.md is a record, not a to-do -- put the item here as well.
 - The checks of `test_p630hud.py` (timer and graph panes), `test_p632lines.py` (pane, clicks), `test_p661labels.py`
   (labels pane) and `test_raceghost.py` (PANE, PANECLICK) grade rows that are gone, so they fail now. Their other checks
   still hold. Drop those when one of the arms is next run.
+- `test_p641migrate.py` fails 4 of 9 since Patch 898 (not P3079's): it wants the results card where Patch 641's move ends
+  only if the arm also saves `hud_results_y 0.5`, and counts five moves Patch 898 took out (said 26, want 31).
 - `HE_OptDef`'s kind `n`, the typed number, has no row any more (it was the ghost's offset and the save lead-in); its field,
   `hud_edit click|key|type` and `HUD_EditPaste` are unused. Remove them, or give the offset a row again.
 

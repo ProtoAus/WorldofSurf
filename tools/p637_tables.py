@@ -87,3 +87,16 @@ P898 = {
 }
 for _n, _v in P898.items():
     (CHANGED if _n in CHANGED else BEFORE)[_n] = _v
+
+# What Patch 641's move ends on: tools/test_p641migrate.py grades that step alone.
+TO_898 = dict(CHANGED)
+
+# P3079 (2 Jan 2027): the owner's layout again, for what they moved since.
+P3079 = {
+    'hud_banner_y': '0.2194', 'hud_compare': '1', 'hud_keyhint': '0', 'hud_keys_x': '0.876',
+    'hud_keys_y': '0.7831', 'hud_specby_x': '0.7827', 'hud_specby_y': '0.1442', 'hud_speed_y': '0.7328',
+    'hud_splits': '0', 'hud_splits_x': '0.0758', 'hud_splits_y': '0.2092', 'hud_strafe_y': '0.385',
+    'hud_watch_path_px': '1',
+}
+for _n, _v in P3079.items():
+    (CHANGED if _n in CHANGED else BEFORE)[_n] = _v

@@ -21,6 +21,13 @@
 
 ## next
 
+### P3079 A new standard HUD layout
+- The HUD starts in a new layout: speed lower on the screen, a thinner strafe bar, keys and mouse at the bottom right, players and spectators near the top right, the run comparison on the left.
+- The split list and the key hints start off, and the run comparison starts on. All three are in the HUD editor (hud_edit).
+- On small screens the players list stays clear of the map info, and the spectators clear of both.
+- A part of your HUD that is still on the old standard moves once; what you placed or set yourself stays.
+- The game cannot tell if you chose an old standard value on purpose. If the split list or key hints go off, or the comparison comes on, and you want it back, switch it in the HUD editor: type hud_edit in the console.
+
 ### P3078 Eleven maps that would not open load again
 - bhop_corrida, bhop_corrida2, bhop_halloween16, bkz_junglebhop, kz_cg_venice, kz_cnd_flasherhop, smk_trainstation, speedrun_artakey, speedrun_backrooms, speedrun_trasher2 and uss_tubiega_bhop open again, on your PC and in the lobbies.
 - Asking for one of them could take a public lobby offline. It no longer does.

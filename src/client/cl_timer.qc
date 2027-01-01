@@ -373,9 +373,9 @@ void() Timer_RegisterCvars =
 	  Patch 637: 0.0695/0.1784 is where the owner has it; the arithmetic above is
 	  build 21's.
 	*/
-	registercvar("hud_splits",   "1", CVAR_ARCHIVE);
-	registercvar("hud_splits_x", "0.0695", CVAR_ARCHIVE);	// Patch 637 (build 21 had 0.045, off the edge)
-	registercvar("hud_splits_y", "0.1784", CVAR_ARCHIVE);	// Patch 637 (build 21 had 0.20); the block is CENTRED on this
+	registercvar("hud_splits",   "0", CVAR_ARCHIVE);
+	registercvar("hud_splits_x", "0.0758", CVAR_ARCHIVE);	// Patch 637 (build 21 had 0.045, off the edge)
+	registercvar("hud_splits_y", "0.2092", CVAR_ARCHIVE);	// Patch 637 (build 21 had 0.20); the block is CENTRED on this
 
 	// Build 19: the speed and energy you crossed each gate with.  0 puts the
 	// block back to three columns, which is the pre-19 width.

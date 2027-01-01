@@ -9238,7 +9238,7 @@ void() Watch_RegisterCvars =
 	  six-pixel line.  Patch 432: 1, anti-aliased (cl_lines.qc).
 	*/
 	registercvar("hud_watch_path_mode", "2", CVAR_ARCHIVE);
-	registercvar("hud_watch_path_px", "2", CVAR_ARCHIVE);
+	registercvar("hud_watch_path_px", "1", CVAR_ARCHIVE);
 	// The board's ticked lines and your own run's; -1 follows hud_watch_path_px.
 	registercvar("hud_watch_path_px_board", "-1", CVAR_ARCHIVE);
 	registercvar("hud_watch_path_px_trail", "-1", CVAR_ARCHIVE);

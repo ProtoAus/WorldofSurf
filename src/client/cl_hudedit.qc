@@ -2144,7 +2144,7 @@ void(vector scr) HUD_EditDraw =
   and hud_seq_x -0.25 are where builds 13 and 21 put them BY HAND to stop the
   split list and the segment column overlapping, and a "reset" that restored an
   older layout would recreate a bug that was fixed once already.
-  Patch 637: the list is the owner's own layout of 11 Oct, those two included.
+  Patch 637: the list is the owner's own layout, those two included (P3079: of 2 Jan).
   board's and boarding's pairs were the -1 sentinel; -1/-1 still attaches them,
   from the console.
 */
@@ -2154,28 +2154,28 @@ void(float r) HE_Default =
 	id = he_id[r];
 
 	if (id == "timer")   localcmd("seta hud_timer_x 0.5\nseta hud_timer_y 0.0405\n");
-	if (id == "splits")  localcmd("seta hud_splits_x 0.0695\nseta hud_splits_y 0.1784\n");
+	if (id == "splits")  localcmd("seta hud_splits_x 0.0758\nseta hud_splits_y 0.2092\n");
 	if (id == "seq")     localcmd("seta hud_seq_x -0.1951\nseta hud_seq_y 0.483\n");
-	if (id == "strafe")  localcmd("seta hud_strafe_x 0.5\nseta hud_strafe_y 0.42\n");
+	if (id == "strafe")  localcmd("seta hud_strafe_x 0.5\nseta hud_strafe_y 0.385\n");
 	if (id == "trainer") localcmd("seta hud_trainer_x 0.1875\nseta hud_trainer_y 0.5332\n");
 	if (id == "graph")   localcmd("seta hud_linegraph_x 0.9667\nseta hud_linegraph_y 0.3435\n");
 	if (id == "breakdown") localcmd("seta hud_breakdown_x 0.985\nseta hud_breakdown_y 0.5\n");
-	if (id == "compare") localcmd("seta hud_compare_x 0.5859\nseta hud_compare_y 0.4613\n");   // Patch 779
+	if (id == "compare") localcmd("seta hud_compare_x 0.1365\nseta hud_compare_y 0.5\n");   // Patch 779
 	if (id == "board")   localcmd("seta hud_board_x 0.5\nseta hud_board_y 0.5\n");
-	if (id == "speed")   localcmd("seta hud_speed_x 0.5\nseta hud_speed_y 0.6269\n");
-	if (id == "banner")  localcmd("seta hud_banner_x 0.4885\nseta hud_banner_y 0.2203\n");
+	if (id == "speed")   localcmd("seta hud_speed_x 0.5\nseta hud_speed_y 0.7328\n");
+	if (id == "banner")  localcmd("seta hud_banner_x 0.4885\nseta hud_banner_y 0.2194\n");
 	// Patch 798: Input display's reset puts the key block back too.
-	if (id == "keys" || id == "mouse") localcmd("seta hud_keys_x 0\nseta hud_keys_y 0.84\n");
+	if (id == "keys" || id == "mouse") localcmd("seta hud_keys_x 0.876\nseta hud_keys_y 0.7831\n");
 	if (id == "debug")   localcmd("seta hud_debug_x 0.0333\nseta hud_debug_y 0.0405\n");
 	if (id == "saveloc") localcmd("seta hud_saveloc_x 0.0333\nseta hud_saveloc_y 0.3695\n");
 	if (id == "gfx")     localcmd("seta hud_gfx_x 0.0333\nseta hud_gfx_y 0.338\n");
 	if (id == "vote")    localcmd("seta hud_vote_x 0.0333\nseta hud_vote_y 0.4028\n");
 	if (id == "mapinfo") localcmd("seta hud_mapinfo_x 0.9917\nseta hud_mapinfo_y 0.0125\n");
-	if (id == "specby")  localcmd("seta hud_specby_x 0.99\nseta hud_specby_y 0.18\n");
+	if (id == "specby")  localcmd("seta hud_specby_x 0.7827\nseta hud_specby_y 0.1442\n");
 	// Patch 798: missing since Patch 762, so the strip's reset chip did nothing.
 	if (id == "keyhint") localcmd("seta hud_keyhint_x 0.0448\nseta hud_keyhint_y 0.9582\n");
 	if (id == "chat")    localcmd("seta hud_chat_x 0.05\nseta hud_chat_y 0.9424\n");   // Patch 824
-	if (id == "players") localcmd("seta hud_players_x 0.9917\nseta hud_players_y 0.24\n");   // P1821
+	if (id == "players") localcmd("seta hud_players_x 0.9917\nseta hud_players_y 0.1442\n");   // P1821
 
 	/*
 	  BUILD 65 (until Patch 637, see above HE_Default).  boarding's pair is the -1
@@ -2220,7 +2220,7 @@ string(string cv) HE_Literal =
 {
 	local string t, v;
 	local float o;
-	t = " hud_seq_rows=10 hud_ghey=1 hud_crash=3 hud_strafe_width=1 hud_strafe_height=1 hud_strafe_strict=1"
+	t = " hud_seq_rows=10 hud_ghey=1 hud_crash=3 hud_strafe_width=1 hud_splits=0 hud_strafe_height=0.4 hud_strafe_strict=1"
 	    " hud_strafe_orient=1 hud_fps=-1 r_winter_props=1 r_snow=1 r_xmas_floor=1 r_xmas_sounds=0.6 r_xmas_snowpatch=0"
 	    " r_snow_indoor=0 cl_sl_leadin=0 hud_lines_order=4 hud_linegraph_labels=1 hud_lines_marked=64"
 	    " hud_linegraph_plots=3 hud_linegraph_live=1 hud_trainer_size=0 hud_linegraph_size=0 hud_compare_size=0"
@@ -2364,7 +2364,7 @@ void() HE_ResetAll =
 	localcmd("seta hud_breakdown_line 0\n");
 	localcmd("seta hud_compare_speed_range 500\nseta hud_compare_energy_range 500\nseta hud_compare_time_range 2\n");
 	localcmd("seta hud_ghost 3\nseta hud_ghost_sync 0\nseta hud_ghost_pb 1\nseta hud_ghost_lines 1\n"
-	         "seta hud_ghost_offset 0.5\nseta hud_ghost_alpha 0.25\nseta hud_ghost_dither 1\nseta hud_ghost_near 256\n"
+	         "seta hud_ghost_offset 0.5\nseta hud_ghost_alpha 0.25\nseta hud_ghost_dither 1\nseta hud_ghost_near 160\n"
 	         "seta hud_ghost_names 1\n");
 
 	// And the panel itself, which can be dragged into a corner like anything else.
@@ -2436,6 +2436,7 @@ float(string cv, float was, string now) HE_MoveOne =
 void() HE_MigrateDefaults =
 {
 	local float n;
+	local string set;
 
 	// P1006: Patch 784 made the rewind count 0 for a day and Patch 808 put 3 back
 	// without moving saved configs, so a saved 0 is that day's default (Lex's was).
@@ -2577,6 +2578,47 @@ void() HE_MigrateDefaults =
 	  them waits one boot; a fresh install runs it on its second boot and moves nothing.
 	*/
 	registercvar("hud_lex_rev", "0", CVAR_ARCHIVE);
+	// P3079: a new install is on all of it already (every config saves hud_splits_*, so one from before Patch 637
+	// has other values). Marked done here: the moves below would take back a switch its player has just set.
+	if (cvar("hud_lex_rev") < 898 && cvar("hud_layout_rev") < 637)
+	if (HE_Still("hud_splits_x", 0.0758) && HE_Still("hud_splits_y", 0.2092))
+	{
+		localcmd("seta hud_layout_rev 637\nseta hud_lex_rev 3079\n");
+		return;
+	}
+	/*
+	  P3079 (Lex, 2 Jan: "The setting I have should be default for everyone"): what he changed in hud_edit since
+	  Patch 898, for every setting still on the default it replaces. His Surf Adviser stays his own, off as shipped;
+	  his mouse pad beside the keys is the attached one. hud_compare and hud_watch_path_px left Patch 898's list
+	  below: it moved them off what are the defaults again.
+	*/
+	if (cvar("hud_lex_rev") >= 898 && cvar("hud_lex_rev") < 3079)
+	{
+		n = 0;
+		n += HE_MovePair("hud_speed_x", 0.5, "0.5", "hud_speed_y", 0.6269, "0.7328");
+		n += HE_MovePair("hud_strafe_x", 0.5, "0.5", "hud_strafe_y", 0.42, "0.385");
+		n += HE_MovePair("hud_splits_x", 0.0695, "0.0758", "hud_splits_y", 0.1784, "0.2092");
+		n += HE_MovePair("hud_compare_x", 0.5859, "0.1365", "hud_compare_y", 0.4613, "0.5");
+		n += HE_MovePair("hud_banner_x", 0.4885, "0.4885", "hud_banner_y", 0.2203, "0.2194");
+		n += HE_MovePair("hud_players_x", 0.9917, "0.9917", "hud_players_y", 0.24, "0.1442");
+		n += HE_MovePair("hud_specby_x", 0.99, "0.7827", "hud_specby_y", 0.18, "0.1442");
+		if (HE_MovePair("hud_keys_x", 0, "0.876", "hud_keys_y", 0.84, "0.7831"))
+		{
+			n += 1;
+			ui_mp_joinchk = -1;     // a pad placed where the keys now are joins them (MPad_Geom)
+		}
+		n += HE_MoveOne("hud_strafe_height", 1, "0.4");
+		n += HE_MoveOne("hud_ghost_near", 256, "160");
+		n += HE_MoveOne("hud_watch_path_px", 2, "1");
+		// Saved in Battle or Bomb Surf, the surf HUD's switches wait under other names (Battle_HudProfile).
+		set = strcmp(cvar_string("hud_profile"), "battle") ? "hud_" : "hud_surf_";
+		n += HE_MoveOne(strcat(set, "splits"), 1, "0");
+		n += HE_MoveOne(strcat(set, "keyhint"), 1, "0");
+		n += HE_MoveOne(strcat(set, "compare"), 0, "1");
+		localcmd("seta hud_lex_rev 3079\n");
+		if (n)
+			print(sprintf("hud: %g part(s) still on the old layout moved to the new one; hud_edit changes them\n", n));
+	}
 	if (cvar("hud_lex_rev") < 898 && cvar("hud_layout_rev") >= 637)
 	{
 		n = 0;
@@ -2590,7 +2632,6 @@ void() HE_MigrateDefaults =
 		n += HE_MovePair("hud_results_x", 0.7792, "0.7782", "hud_results_y", 0.5, "0.4867");
 		n += HE_MovePair("hud_mouse_x", 0.7141, "-1", "hud_mouse_y", 0.7967, "-1");
 		n += HE_MoveOne("hud_banner", 1, "0");
-		n += HE_MoveOne("hud_compare", 1, "0");
 		n += HE_MoveOne("hud_energy_ref", 1, "0");
 		n += HE_MoveOne("hud_font_outline", 2, "0");
 		n += HE_MoveOne("hud_ghost", 1, "3");
@@ -2606,7 +2647,6 @@ void() HE_MigrateDefaults =
 		n += HE_MoveOne("hud_update", 0, "-1");
 		n += HE_MoveOne("hud_watch_path_fails", 1, "0");
 		n += HE_MoveOne("hud_watch_path_far", 12000, "3000");
-		n += HE_MoveOne("hud_watch_path_px", 1, "2");
 		n += HE_MoveOne("hud_watch_skipfail", 0, "1");
 		n += HE_MoveOne("hud_chat_bg", 0.88, "0.5");
 		n += HE_MoveOne("hud_chat_full", 0, "1");

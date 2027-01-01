@@ -80,8 +80,8 @@ void() Spec_RegisterCvars =
 	registercvar("spec_dist", "110", CVAR_ARCHIVE);     // third person, units
 	registercvar("spec_notrace", "0");                  // harness control: no pull-in
 	registercvar("hud_specby",   "1",    CVAR_ARCHIVE); // Patch 429: who is watching you
-	registercvar("hud_specby_x", "0.99", CVAR_ARCHIVE);
-	registercvar("hud_specby_y", "0.18", CVAR_ARCHIVE);
+	registercvar("hud_specby_x", "0.7827", CVAR_ARCHIVE);
+	registercvar("hud_specby_y", "0.1442", CVAR_ARCHIVE);
 };
 
 void(string s) Spec_Flash =
@@ -1010,6 +1010,11 @@ void(vector scr) Spec_DrawWatchers =
 		return;
 	}
 	bw = bw + Font_Px(sz) + 3;          // Patch 789: room for the pictures
+	if (HUD_Meets([p_x - bw, p_y], [p_x, p_y + lh * (n + 1)], ui_mi_lo, ui_mi_hi, ui_mi_at))
+		p_x = ui_mi_lo_x - sz;
+	if (HUD_Meets([p_x - bw, p_y], [p_x, p_y + lh * (n + 1)], ui_pl_lo, ui_pl_hi, ui_pl_at))
+		p_x = ui_pl_lo_x - sz;
+	bp = p;
 	drawfill([p_x - bw - sz * 0.5, p_y - sz * 0.25, 0], [bw + sz, lh * (n + 1) + sz * 0.2, 0],
 	         '0 0 0', 0.45, 0);
 

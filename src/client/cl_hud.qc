@@ -265,6 +265,17 @@ float() UI_CursorHeld =
 	return ui_cursor_claims;
 };
 
+// P3079: where the map info and the players list were last drawn. Their places are parts of the screen and their
+// text is not, so on a small one they would meet: the list starts below the map info, the spectators keep left.
+vector ui_mi_lo, ui_mi_hi, ui_pl_lo, ui_pl_hi;
+float ui_mi_at, ui_pl_at;
+float(vector lo, vector hi, vector blo, vector bhi, float at) HUD_Meets =
+{
+	if (gettime(0) - at > 0.5)
+		return FALSE;                   // off since
+	return (lo_x < bhi_x && hi_x > blo_x && lo_y < bhi_y && hi_y > blo_y);
+};
+
 void(string id, vector pos, vector size, vector anchor) HUD_Rect =
 {
 	if (!ui_he_open)
@@ -1200,7 +1211,7 @@ void() HUD_RegisterCvars =
 
 	// P1943: the bar's length and thickness, times the shipped ones; the text has its own size.
 	registercvar("hud_strafe_width",  "1", CVAR_ARCHIVE);
-	registercvar("hud_strafe_height", "1", CVAR_ARCHIVE);
+	registercvar("hud_strafe_height", "0.4", CVAR_ARCHIVE);
 	registercommand("hud_strafe_probe");
 
 	/*
@@ -1260,14 +1271,14 @@ void() HUD_RegisterCvars =
 	// default.cfg the flag is inert and `seta` from the editor is what actually
 	// persists these, but a cvar that is MEANT to survive a quit should say so
 	// where it is declared rather than only in the code that happens to write it.
-	registercvar("hud_speed_x",  "0.5",   CVAR_ARCHIVE); registercvar("hud_speed_y",  "0.6269", CVAR_ARCHIVE);
-	registercvar("hud_strafe_x", "0.5",   CVAR_ARCHIVE); registercvar("hud_strafe_y", "0.42", CVAR_ARCHIVE);
+	registercvar("hud_speed_x",  "0.5",   CVAR_ARCHIVE); registercvar("hud_speed_y",  "0.7328", CVAR_ARCHIVE);
+	registercvar("hud_strafe_x", "0.5",   CVAR_ARCHIVE); registercvar("hud_strafe_y", "0.385", CVAR_ARCHIVE);
 	registercvar("hud_debug_x",  "0.0333", CVAR_ARCHIVE); registercvar("hud_debug_y",  "0.0405", CVAR_ARCHIVE);
 
 	// x = 0 means "auto": right-hand side, with the gap to the screen edge
 	// measured from the gap to the floor rather than guessed as a fraction.
 	// Any non-zero value is a left-edge fraction, like the other panels.
-	registercvar("hud_keys_x",   "0", CVAR_ARCHIVE); registercvar("hud_keys_y",   "0.84", CVAR_ARCHIVE);
+	registercvar("hud_keys_x",   "0.876", CVAR_ARCHIVE); registercvar("hud_keys_y",   "0.7831", CVAR_ARCHIVE);
 
 	/*
 	  BUILD 31 -- THE BOARD PANEL GETS A POSITION OF ITS OWN.
@@ -4175,6 +4186,7 @@ void(vector scr) HUD_DrawMapInfo =
 
 	// Right-aligned and top-anchored, so the box hangs LEFT of the anchor's x and
 	// DOWN from its y -- the HEA_RT convention cl_hudedit.qc gained for this.
+	ui_mi_lo = [bp_x - bw, bt, 0];  ui_mi_hi = [bp_x, p_y, 0];  ui_mi_at = gettime(0);
 	HUD_Rect("mapinfo", [bp_x - bw, bt, 0], [bw, p_y - bt, 0], bp);
 };
 
@@ -5257,6 +5269,10 @@ void(vector scr) HUD_KeysGeom =
 		if (m > 1)
 			ui_kb_org_y = scr_y - pad - (2 * (ui_kb_k + ui_kb_gap) + ui_kb_lsz * 2);
 	}
+
+	// P3079: a place given as a part of the screen keeps the whole block on a small one.
+	ui_kb_org_x = min(ui_kb_org_x, scr_x - 3 * (ui_kb_k + ui_kb_gap) - ui_kb_bw - ui_kb_gap);
+	ui_kb_org_y = min(ui_kb_org_y, scr_y - 2 * (ui_kb_k + ui_kb_gap) - ui_kb_lsz * 2 - ui_kb_gap);
 
 	ui_kb_pos  = [ui_kb_org_x - ui_kb_bw - ui_kb_gap, ui_kb_org_y, 0];
 	ui_kb_size = [3 * (ui_kb_k + ui_kb_gap) + 2 * ui_kb_bw + ui_kb_gap,

@@ -16009,6 +16009,23 @@ measured evidence, not implied by preparing a feed.
   drew the board and printed no move line. `.prev` is Patch 637's csprogs
   (`154fe49e`) in all three places.
 
+### The HUD's defaults are the owner's layout of 2 Jan 2027 (P3079)
+
+- 18 SETTINGS, THE HUD EDITOR'S ONLY, as in Patches 637 and 898 (below), whose rules hold: a default lives in the
+  `registercvar`, `cfg/default.cfg`, `cfg/defaultuser.cfg`, `HE_Default` and, for some, `HE_Literal`.
+  `tools/p637_tables.py` has the list (`P3079`) and `test_p637defaults.py` `static()` compares the places.
+- A NEW DEFAULT THAT AN OLDER MOVE STARTS FROM MUST LEAVE THAT MOVE. Patch 898 took `hud_compare` 1 -> 0 and
+  `hud_watch_path_px` 1 -> 2; both are the default again, and a new install would have been moved off them.
+- A NEW INSTALL IS MARKED DONE AT ITS FIRST START (`hud_splits_x/y` read the new default, which no older config
+  holds). Else the moves, one per map load, take back a switch the player has just set to the old default.
+- IN BATTLE THE SURF SWITCHES HAVE OTHER NAMES (`hud_surf_*`, `Battle_HudProfile`). The move goes by `hud_profile`.
+- KEYS AS A PART OF THE SCREEN: his 0.876 puts the block 15 px past the edge at 1280x720. `HUD_KeysGeom` keeps it on
+  the screen. His mouse pad was 10 px from where the attached one sits, so the default stays attached (-1).
+- PLACES ARE PARTS OF THE SCREEN, TEXT IS NOT. At 1280x720 his players list (y 0.1442) began inside the map info, and
+  his spectators (x 0.7827) ran into the list. `HUD_Meets`: where they would meet, the list starts below the map info and
+  the spectators end left of both. The saved places do not change. A new default needs pictures at 720p, not only at his size.
+- NOT TAKEN: `hud_compare_adviser|gap|report` (on for him, off as shipped), places of menus, crash, snow, Christmas.
+
 ### The HUD's defaults are the owner's layout (Patch 637) — 2026-10-11
 
 - 42 SETTINGS MOVED, ALL THE EDITOR'S. From the owner's saved config, the names
