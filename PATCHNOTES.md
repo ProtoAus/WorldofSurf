@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.2.27 2027-01-01
+
 ### P3080 Quick saves are instant at high ping
 - At high ping, a second save pressed right after the first was made up to a full ping late, further along your path, and a load after it waited too. Each save now keeps the place where you pressed it.
 - The same goes for a save while you still hold the load key, a save right after !r, and !r pressed twice.

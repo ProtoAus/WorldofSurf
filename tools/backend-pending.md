@@ -1,5 +1,11 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
+## 1 Jan 2027: LIVE 19:37:24 UTC — 0.2.27 on the lobbies, P3071 and P3078 (Claude Code, kit FTESurf-private/worktrees/rel0227-cc)
+
+The lobbies' HL2 plugin (sha256 af6d7689, before it d6f5d330), qwprogs.dat (c63b7318, before it 8dca8114) and csprogs.dat (3f43e53b, before it 22a8b6d1), and the csprogs line in codes.txt. 0.2.27 was public from 19:29 UTC; the lobbies changed between 19:36:55 and 19:37:24 UTC. Eleven were empty and changed at once; lobby 12 had a player on it and follows when they have left. The server program stays 0c8c431a, so the opt-in movement trial of P3075 (1026) is not on the lobbies. No setting or website change.
+- **Maps:** the 11 maps with an empty game lump (bhop_corrida and ten more) now load; before, a request for one of them ended the lobby, and lobbies 6, 8 and 12 were down for over two hours on 1 Jan.
+- **Way back:** `roll.sh back yes` in that kit puts the three files and the old codes.txt back; then restart the empty lobbies. Never run live. Clients of both versions play on either set.
+
 ## 1 Jan 2027: LIVE 09:39:49 UTC — 0.2.26 on the lobbies, P3067 and P3068 (Claude Code, kit FTESurf-private/worktrees/rel0226-cc)
 
 Only the lobbies' csprogs.dat (sha256 22a8b6d1, before it 821ef435 of 0.2.25) and its line in codes.txt. 0.2.26 was public from 09:35 UTC; the lobbies changed between 09:39:20 and 09:39:49 UTC, all with nobody on them. No engine, qwprogs, setting or website change: 0.2.26 has the engine programs of 0.2.25, and the lobbies' qwprogs.dat is P3066's, which differs from the release's only in the date it was compiled.
