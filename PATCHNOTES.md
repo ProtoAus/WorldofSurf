@@ -21,6 +21,9 @@
 
 ## next
 
+### P3074 Loading a save right after a fail is smooth at high ping
+- At high ping, loading a save right after falling (or loading twice quickly) turned your view back a moment later. Your view now stays where you turn it.
+
 ### P3071 surf_bossfight: the bed, the trains and the sky doors work
 - Step into the bed and the map's intro plays: through all its rooms, then onto the real start. Before, you walked across the bed and nothing happened, on joining and after every !r.
 - Press use in the bedroom to switch the intro off, and again to switch it back on. Your choice stays until you rejoin or the map changes.

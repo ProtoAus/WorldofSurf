@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P3074: loading a save right after a fail, at high ping (2 Jan)
+
+- On a lobby with 200 ping or more (the player with 300 who reported it is best): fall, press load at once and keep turning. The view must stay where you turn it and not jump back a moment later. The same with load pressed twice quickly.
+
 ## P3071: surf_bossfight (2 Jan)
 
 - Join, step into the bed: a fade, a quick fall through about 14 rooms, then the real start. `!r` and do it again. It must never leave you standing in one of the rooms.
