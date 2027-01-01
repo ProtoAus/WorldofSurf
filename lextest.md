@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## P3070: the new mouse pointer (2 Jan)
+
+- On Windows at 4K, and at 1080p or 1440p: open the menu, the leaderboard and the console. Is the pointer easy to find on dark and bright places, does it click exactly at its tip, and do you like its size? Only its picture was checked under Wine.
+- `cl_cursor_scale 1.5`, then restart the game: it must still be larger.
+- Switch between window and full screen, and change the resolution, with the menu open: the pointer must take its new size at once.
+
 ## P3068: Surf Analyser, the last try part by part (1 Jan)
 
 - Tick **Line** on a few good runs, then fail on purpose: off the first ramp, past a later one, and far too low. The small tag must come up at the right each time, and go once you surf again.

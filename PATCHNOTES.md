@@ -21,6 +21,10 @@
 
 ## next
 
+### P3070 A mouse pointer you can see, at any resolution
+- The mouse pointer in the menus was a tiny, nearly black arrow, and at 4K almost impossible to find. It is now a bright arrow with a dark edge and a soft shadow, almost twice as large at 1080p.
+- It grows with your resolution and stays sharp: twice as large at 4K as at 1080p. For a bigger or smaller one type cl_cursor_scale 1.5 or cl_cursor_scale 0.8 in the console; it is remembered.
+
 ### P3069 Separate TAS times for each stage
 - Upload a single stage to the WOS TAS board and compare it with other runs of that stage. Stage 1 has its own times, separate from the full map.
 
