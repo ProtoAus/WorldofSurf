@@ -1,5 +1,6 @@
 # The engine build this QuakeC requires.
 # 31 Dec 2026: the engine commits got new numbers once more after 0.2.24; same files (0833213 is ead7f64f now, a477aa38 is 9187304f).
+# P3071: surf_bossfight's bed, trains and sky doors: a reset gives back the name a map writes at the spawn point, TestActivator answers after the outputs beside it, +use finds doors that let players through, and such doors move (server QC only; csprogs.dat of 0.2.26 shows it all; no engine program, HL2 plugin, client QC, menu QC, protocol, cfg or qcbuild change).
 # P3070: the mouse pointer is drawn for the screen's resolution instead of a dark arrow of 8x15 pixels (client engine only: cl_cursor_scale is saved now; an older engine shows the old arrow; no HL2 plugin, QC, protocol, cfg or qcbuild change).
 # P3068: Surf Analyser, a try shown part by part on the map after it ends (client QC and default.cfg only, on by default as a small tag with its key: hud_breakdown, hud_breakdown_x, hud_breakdown_y, hud_breakdown_line, hud_breakdown_run, and bind h breakdown; no engine program, HL2 plugin, server QC, menu QC, protocol or qcbuild change; qwprogs.dat and menu.dat come out byte for byte as with P3066).
 # P3067: Surf Adviser, a practice tip after each ramp in the Comparison window (client QC and default.cfg only, off by default: hud_compare_adviser, hud_compare_report, hud_compare_gap; no engine program, HL2 plugin, server QC, menu QC, protocol or qcbuild change; qwprogs.dat and menu.dat come out byte for byte as with P3066).
@@ -1424,7 +1425,7 @@ commit   c5fb51b7e11a13c5690f9092e48acfcd8454c8dc
 #   by rebuilding: the rebuilt exe is a DIFFERENT binary and nothing records it.
 # P1161 preserves published P1158 native and P1160 QC/backend work.
 tag      patch-3070
-patch    3070
+patch    3071
 # P3054: the player movement with numbers up to 24 is gone (engine client and server, server QC, lobby.cfg, mode_ahop.cfg and mode_bhop.cfg comments, tools; no HL2 plugin, client QC, protocol or qcbuild change). `sv_newmovement` is always 1: from such a build it is no way back. Clients and servers of 0.2.22 and of this play together. Runs up to number 24 answer "needs the older build". Before a lobby gets it: tools/backend-pending.md.
 # P3047 to P3053: more pieces that followed code which is not free, written anew from descriptions (client engine: how bright a map's lamp is at a distance, P3047, and the glow, P3050; HL2 plugin: the corners of a map's grass, P3049; server and client QC: the rest; no protocol, cfg or qcbuild change, take engine and plugin from the same build). What the server does is meant to be the same to the tick. P3048 is a repair: explosions that a map sets off are seen and heard again (since P2287 they were not).
 # P3053: presses, pushes, relays, panels, look triggers, makers and sinking doors from one new file (server QC only; no engine, HL2 plugin, client QC, protocol, cfg or qcbuild change). The same as before.

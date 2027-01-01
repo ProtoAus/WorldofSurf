@@ -21,6 +21,12 @@
 
 ## next
 
+### P3071 surf_bossfight: the bed, the trains and the sky doors work
+- Step into the bed and the map's intro plays: through all its rooms, then onto the real start. Before, you walked across the bed and nothing happened, on joining and after every !r.
+- Press use in the bedroom to switch the intro off, and again to switch it back on. Your choice stays until you rejoin or the map changes.
+- Both big trains race round their loops in turn, and the two sky doors at the end swing open as you come and close behind you.
+- On surf_apollonian, surf_vegetables and some other maps a few doors you can pass through move now as well. Nothing you can stand on or bump into has changed.
+
 ### P3070 A mouse pointer you can see, at any resolution
 - The mouse pointer in the menus was a tiny, nearly black arrow, and at 4K almost impossible to find. It is now a bright arrow with a dark edge and a soft shadow, almost twice as large at 1080p.
 - It grows with your resolution and stays sharp: twice as large at 4K as at 1080p. For a bigger or smaller one type cl_cursor_scale 1.5 or cl_cursor_scale 0.8 in the console; it is remembered.

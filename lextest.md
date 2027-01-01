@@ -1,5 +1,12 @@
 # lextest.md — things waiting on a human
 
+## P3071: surf_bossfight (2 Jan)
+
+- Join, step into the bed: a fade, a quick fall through about 14 rooms, then the real start. `!r` and do it again. It must never leave you standing in one of the rooms.
+- In the bedroom press use: the bed then takes you straight to the start, also after `!r` and after a fail. Press use again: the intro is back.
+- Look for the two trains. Do they run as in Momentum? They have no light trails here yet, and the clock hands still stand still: do you miss them?
+- At the end, do the two sky doors open in time as you fly at them?
+
 ## P3070: the new mouse pointer (2 Jan)
 
 - On Windows at 4K, and at 1080p or 1440p: open the menu, the leaderboard and the console. Is the pointer easy to find on dark and bright places, does it click exactly at its tip, and do you like its size? Only its picture was checked under Wine.

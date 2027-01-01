@@ -1671,6 +1671,7 @@ void(entity t, entity act)             SV_ButtonUse;
 void(entity t, entity act)             SV_DoorUse;
 void(entity t, entity act)             SV_DoorOpen;
 void(entity t, entity act)             SV_DoorClose;
+void(entity f, entity act)             SV_TestActivator;      // P3071
 void(entity t, entity act)             SV_MoverOnUseLocked;
 
 /*
@@ -6178,8 +6179,7 @@ void(entity t, entity o, entity act) SV_ApplyInputRaw =
 
 	if (in == "testactivator")
 	{
-		if (SV_FilterPasses(t, act)) SV_FireOutput(t, "OnPass", act);
-		else                         SV_FireOutput(t, "OnFail", act);
+		SV_TestActivator(t, act);
 		return;
 	}
 
@@ -6599,10 +6599,40 @@ void(entity e) SV_PcForget =
 	e.pc_clk = e.pc_next = 0;
 };
 
+/*
+  P3071: Source queues what an output sets off, so two TestActivators on one output are both judged before the first one's
+  OnPass is heard. surf_bossfight's bedroom is a switch made of that: "am I no? then be yes" beside "am I yes? then be no",
+  on one use. Delivered at once, the second undid the first. An undelayed TestActivator is still judged in its turn; its
+  OnPass or OnFail fires after the other outputs of the same fire.
+*/
+#define IO_TESTMAX 64
+entity  io_test_f[IO_TESTMAX], io_test_a[IO_TESTMAX];
+float   io_test_pass[IO_TESTMAX];
+float   io_test_n, io_test_on, io_test_asked;
+void(entity f, entity act) SV_TestActivator =
+{
+	local float pass, i;
+
+	io_test_asked = io_test_asked + 1;
+	pass = SV_FilterPasses(f, act);
+	if (io_test_on)
+	if (io_test_n < IO_TESTMAX)
+	{
+		i = io_test_n;
+		io_test_f[i] = f;
+		io_test_a[i] = act;
+		io_test_pass[i] = pass;
+		io_test_n = i + 1;
+		return;
+	}
+	SV_FireOutput(f, pass ? "OnPass" : "OnFail", act);
+};
+
 void(entity src, string name, entity act) SV_FireOutputBody =
 {
 	local entity o, nx, d;
 	local string val;
+	local float testbase, teston, testend, i;
 
 	name = strtolower(name);	//Patch 256 -- see the fold note in the loop
 	val = vbsp_io_value;		// Patch 1050: "" unless Relay_Pass set it for this fire
@@ -6631,6 +6661,8 @@ void(entity src, string name, entity act) SV_FireOutputBody =
 	vbsp_io_depth = vbsp_io_depth + 1;
 	if (vbsp_io_depth > vbsp_io_depth_max)
 		vbsp_io_depth_max = vbsp_io_depth;
+	testbase = io_test_n;
+	teston = io_test_on;
 
 	for (o = src.vbsp_io_out; o; o = nx)
 	{
@@ -6709,9 +6741,18 @@ void(entity src, string name, entity act) SV_FireOutputBody =
 		else
 		{
 			vbsp_io_value = val;
+			io_test_on = TRUE;
 			SV_IODeliver(o, act);
+			io_test_on = FALSE;
 		}
 	}
+	// P3071: the answers, in the order they were asked; what they set off keeps its own above io_test_n
+	testend = io_test_n;
+	for (i = testbase; i < testend; i = i + 1)
+		if (!wasfreed(io_test_f[i]))
+			SV_FireOutput(io_test_f[i], io_test_pass[i] ? "OnPass" : "OnFail", io_test_a[i]);
+	io_test_n = testbase;
+	io_test_on = teston;
 
 	vbsp_io_depth = vbsp_io_depth - 1;
 };
@@ -7016,6 +7057,59 @@ float(entity t, entity p, int bit) SV_MapStateHeld =
 	return FALSE;
 };
 
+// P3071: what the map writes on a player at p's spawn point: the undelayed !activator name and class of every unfiltered
+// trigger there. surf_bossfight names a player where the map spawns him and sends him on to the bedroom; the bed answers
+// that name only, and a reset in the bedroom used to leave him without one.
+.entity run_spawnspot;              // PutClientInServer: the spawn point he was put on
+.string run_pickname;               // the name a door's +use made of that one before a run: his choice until he spawns again
+.float  run_t_state;                // sv_timer.qc
+string  spawn_gname, spawn_gclass;
+entity  spawn_gnamesrc, spawn_gclasssrc;
+void(entity p) SV_SpawnGives =
+{
+	local entity t, o, s;
+	local string k;
+
+	spawn_gname = spawn_gclass = "";
+	spawn_gnamesrc = spawn_gclasssrc = world;
+	s = p.run_spawnspot;
+	if (!s || wasfreed(s) || !vbsp_pstate_map)
+		return;
+	for (t = nextent(world); t; t = nextent(t))
+	{
+		if (t.solid != SOLID_BSPTRIGGER || !t.vbsp_io_out || t.filtername != "")
+			continue;
+		if (s.origin_x + 16 < t.absmin_x || s.origin_x - 16 > t.absmax_x)
+			continue;
+		if (s.origin_y + 16 < t.absmin_y || s.origin_y - 16 > t.absmax_y)
+			continue;
+		if (s.origin_z + 62 < t.absmin_z || s.origin_z > t.absmax_z)
+			continue;
+		for (o = t.vbsp_io_out; o; o = o.vbsp_io_next)
+		{
+			if (o.vbsp_io_delay > 0)
+				continue;
+			if (strcmp(o.vbsp_io_name, "onstarttouch") && strcmp(o.vbsp_io_name, "ontrigger"))
+				continue;
+			if (!FS_IsActivator(o.vbsp_io_target) || strcasecmp(o.vbsp_io_input, "addoutput"))
+				continue;
+			k = SV_IOTrim(o.vbsp_io_param);
+			if (!strcasecmp(substring(k, 0, 11), "targetname "))
+			{
+				spawn_gname = SV_IOTrim(substring(k, 11, -1));
+				spawn_gnamesrc = t;
+			}
+			else if (!strcasecmp(substring(k, 0, 10), "classname "))
+			{
+				spawn_gclass = SV_IOTrim(substring(k, 10, -1));
+				spawn_gclasssrc = t;
+			}
+		}
+	}
+	if (spawn_gname != "" && p.run_pickname != "")
+		spawn_gname = p.run_pickname;
+};
+
 // P2364: the name and class a zone filter may also read: the player's at the last packet boundary,
 // before this packet's triggers renamed them (Source queues those; this game delivers at once).
 .string run_zfprev, run_zfprevc;
@@ -7097,21 +7191,23 @@ void(entity p, float warp, string why) SV_MapStateReset =
 	}
 	else if (mapname == "bhop_cooksassistant")
 		SV_CtxRemove(p, COOK_PICKUPS);
+	SV_SpawnGives(p);               // P3071
 	if (!keepn)
 	{
-		p.targetname = "";
-		p.run_namesrc = world;
+		p.targetname = spawn_gname;
+		p.run_namesrc = spawn_gnamesrc;
 	}
 	if (!keepc)
 	{
-		p.run_srcclass = "";
-		p.run_classsrc = world;
+		p.run_srcclass = spawn_gclass;
+		p.run_classsrc = spawn_gclasssrc;
 	}
 	SV_ZoneFilterSnap(p);           // P2364: a new attempt carries no earlier name
 	if (SV_DevOn())
 	if ((nm != "" && !keepn) || (cl != "" && !keepc) || cx != "" || spent || dropped)
 		dprint(strcat(sprintf("mapstate: %s at %s: name '%s' %s, class '%s' %s", p.netname, why,
-		                      nm, keepn ? "kept" : "cleared", cl, keepc ? "kept" : "cleared"),
+		                      nm, keepn ? "kept" : ((spawn_gname != "") ? strcat("now '", spawn_gname, "'") : "cleared"),
+		                      cl, keepc ? "kept" : ((spawn_gclass != "") ? strcat("now '", spawn_gclass, "'") : "cleared")),
 		              sprintf(", %g trigger_once re-armed (%g kept), %g queued write(s) dropped", spent, kept, dropped),
 		              (cx != "") ? ", contexts cleared\n" : "\n"));
 };
@@ -7492,6 +7588,44 @@ entity(entity t, vector at) SV_ButtonInProp =
 	return t;
 };
 
+// P3071: a door that lets players through still answers +use in Source. The eye's trace passes through it here, so it is
+// found by its box: the nearest one on the way to what the trace hit. Four in the library, three of them surf_bossfight's.
+float(vector a, vector d, vector mn, vector mx) SV_RayBox =
+{
+	local float t0, t1, n, f;
+
+	t0 = 0;
+	t1 = 1;
+	if (d_x) { n = (mn_x - a_x) / d_x; f = (mx_x - a_x) / d_x; t0 = max(t0, min(n, f)); t1 = min(t1, max(n, f)); }
+	else if (a_x < mn_x || a_x > mx_x) return -1;
+	if (d_y) { n = (mn_y - a_y) / d_y; f = (mx_y - a_y) / d_y; t0 = max(t0, min(n, f)); t1 = min(t1, max(n, f)); }
+	else if (a_y < mn_y || a_y > mx_y) return -1;
+	if (d_z) { n = (mn_z - a_z) / d_z; f = (mx_z - a_z) / d_z; t0 = max(t0, min(n, f)); t1 = min(t1, max(n, f)); }
+	else if (a_z < mn_z || a_z > mx_z) return -1;
+	return (t0 <= t1) ? t0 : -1;
+};
+.float vbsp_sp_depth;
+entity(vector src, vector end) SV_UsePassDoor =
+{
+	local entity d, best;
+	local float f, bf;
+
+	best = world;
+	bf = 2;
+	for (d = findfloat(world, vbsp_mv_kind, MVK_DOOR); d; d = findfloat(d, vbsp_mv_kind, MVK_DOOR))
+	{
+		if (d.solid != SOLID_NOT || !(d.spawnflags & SF_DOOR_PUSE) || !d.vbsp_io_out || d.vbsp_sp_depth)
+			continue;               // a moving one's box is as large as its travel (SV_SpResolve)
+		f = SV_RayBox(src, end - src, d.absmin, d.absmax);
+		if (f >= 0 && f < bf)
+		{
+			bf = f;
+			best = d;
+		}
+	}
+	return best;
+};
+
 void(entity pl) SV_UseFrame =
 {
 	local vector src;
@@ -7527,6 +7661,12 @@ void(entity pl) SV_UseFrame =
 	pl.hitcontentsmaski = mask;
 
 	t = trace_ent;
+	if (!t.vbsp_io_out)
+	{
+		local entity pd;
+		pd = SV_UsePassDoor(src, trace_endpos);
+		if (pd) t = pd;
+	}
 	if (cvar("developer") >= 2) dprint(sprintf("use: %s's +use hit %s %s at %v\n", pl.netname, t.classname, t.model, trace_endpos));
 	if (!t || t == world)
 		return;
@@ -7584,18 +7724,30 @@ void(entity pl) SV_UseFrame =
 	  OnDamaged and OnBreak have fire sites since Patch 865: the test shot
 	  (SV_ShootFrame -> SV_EntityDamage) and the Break input.
 
-	  FOUR OF THE 23 ARE UNREACHABLE and that is worth saying rather than
-	  discovering later: they also carry the passable spawnflags, so SV_SpawnDoor
-	  makes them SOLID_NOT and this traceline goes straight through them.  They
-	  stay silent until doors get a touch path (Source fires the same output
-	  when a door that opens by touch is locked).
+	  FOUR OF THE 23 also carry the passable spawnflags, so SV_SpawnDoor makes
+	  them SOLID_NOT and this traceline goes straight through them: P3071 finds
+	  them by their boxes (SV_UsePassDoor).
 
 	  Fired BEFORE OnPressed and returning, because in Source a locked door does
 	  not activate -- firing both would report a press that never happened.
 	*/
 	if (t.vbsp_mv_kind == MVK_DOOR)
 	{
+		local string was;
+		local float asked;
+		// P3071: surf_bossfight's intro switch: a door that asks who he is before it renames him, and only what it makes
+		// of the name he starts with. Two doors on the way through the intro write a room's name without asking; kept,
+		// that one would leave the bed dead after a restart.
+		was = pl.targetname;
+		asked = io_test_asked;
 		SV_DoorUse(t, pl);
+		if (pl.run_t_state == TS_ARMED && io_test_asked != asked)
+		if (strcmp(was, pl.targetname))
+		{
+			SV_SpawnGives(pl);
+			if (spawn_gname != "" && !strcmp(was, spawn_gname))
+				pl.run_pickname = pl.targetname;
+		}
 		return;
 	}
 	if (t.vbsp_mv_kind == MVK_BUTTON)
@@ -12984,6 +13136,8 @@ float(entity e, string lk) SV_RotButtonOutputKnown =
 .float  vbsp_sp_sky;        // P1387: it or something riding it is the 3D sky's (always sent)
 .float  vbsp_sp_keep;       // P1387: on a root: the whole chain stays server-written
 .float  vbsp_sp_dropping;   // P1387: inside SV_SpDrop
+.float  vbsp_sp_door;       // P3071: a func_door(_rotating): SV_DoorOpen / SV_DoorClose drive it; 2: it has to stay
+.float  vbsp_sp_doort;      // P3071: when it arrives, then when it comes back by itself; 0 nothing
 // func_rotating: angle th0 at t0, speed w0 heading for wt (deg/s, signed); ramp rates
 // up/dn in deg/s^2, 0 without ACCDCC.  A stop at the start orientation clamps at stopat.
 .float  vbsp_sp_th0, vbsp_sp_t0, vbsp_sp_w0, vbsp_sp_wt;
@@ -13038,7 +13192,7 @@ void(entity e) SV_SpRotAnchor =
 	local float th, wrap;
 
 	th = SV_SpRotTheta(e, time);
-	wrap = 360 * floor(th / 360);
+	wrap = e.vbsp_sp_door ? 0 : 360 * floor(th / 360);      // P3071: a door's full turn is its open end, not its start
 	e.vbsp_sp_th0 = th - wrap;
 	e.vbsp_sp_w0 = vbsp_sp_wnow;
 	e.vbsp_sp_t0 = time;
@@ -13106,6 +13260,214 @@ void(entity e, float v) SV_SpLinSet =
 	e.vbsp_sp_dir = (v > p) ? 1 : -1;
 	if (SV_DevOn())
 		dprint(sprintf("spin %s: slides to %g from %g at %g u/s\n", e.model, v, p, e.speed));
+};
+
+/*
+  P3071: the doors nobody can touch (spawnflags 4 or 8) move, in the same chains. surf_bossfight's two trains are props on
+  four and five of them, each turned or slid once to aim the track; the last goes a full turn in two seconds on a
+  logic_timer. A turn is func_rotating's clock with a stop at its end, so csprogs, old ones too, needs nothing new.
+  A door keeps its frozen pose when something it carries cannot follow (a trigger, anything solid), when what it rides
+  stays, when it starts open, or when it has an output that has never fired here (OnClose by itself, OnFullyOpen,
+  OnFullyClosed): those could reach a run. Only what carries or is something drawn moves (the pruning below).
+*/
+#define SPK_DOORCAND 9          // vbsp_sp_cand only
+#define SF_DOOR_NOAUTORETURN 32 // "Toggle"
+.float  spawnpos;               // map key: 1 starts open
+
+// v: 1 open, 0 closed, from wherever it is now.
+void(entity e, float v) SV_SpDoorSet =
+{
+	local float th, goal, dt;
+
+	if (e.vbsp_sp_kind == SPK_LIN)
+	{
+		SV_SpLinSet(e, v);
+		dt = SV_SpLinEta(e) - time;
+	}
+	else
+	{
+		th = SV_SpRotTheta(e, time);
+		goal = v ? e.movedistance : 0;
+		e.vbsp_sp_th0 = th;
+		e.vbsp_sp_t0 = time;
+		e.vbsp_sp_w0 = e.vbsp_sp_wt = (goal == th) ? 0 : ((goal > th) ? e.vbsp_sp_max : 0 - e.vbsp_sp_max);
+		e.vbsp_sp_stopping = (goal != th);
+		e.vbsp_sp_stopat = goal;
+		dt = fabs(goal - th) / e.vbsp_sp_max;
+	}
+	e.vbsp_sp_doort = max(time + dt, 0.001);
+	if (e.vbsp_sp_cl)
+		e.SendFlags = e.SendFlags | 2;
+	SV_SpWake();
+};
+
+void(entity e) SV_SpDoorCand =
+{
+	local string raw;
+
+	if (e.solid != SOLID_NOT || (e.spawnflags & 1) || e.spawnpos == 1)
+		return;
+	raw = strtolower(e.vbsp_io_raw);
+	if (strstrofs(raw, "onfullyopen", 0) >= 0 || strstrofs(raw, "onfullyclosed", 0) >= 0 || strstrofs(raw, "onclose", 0) >= 0)
+		return;
+	e.vbsp_sp_cand = SPK_DOORCAND;
+	e.vbsp_sp_spawnt = time;
+	SV_SpWake();
+};
+
+// The name in a parentname, without its attachment.
+string(entity e) SV_SpParentName =
+{
+	local float c;
+
+	c = strstrofs(e.parentname, ",", 0);
+	return (c >= 0) ? substring(e.parentname, 0, c) : e.parentname;
+};
+
+// Why door e has to stay, "" if it may move.
+string(entity e) SV_SpDoorStays =
+{
+	local entity q;
+
+	if (e.vbsp_sp_door == 2)
+		return "something it carries cannot follow";
+	if (e.parentname != "")
+	{
+		q = SV_FindByName(SV_SpParentName(e), world);
+		if (!q || q == e || !q.vbsp_sp_kind)
+			return "what it rides stays";
+	}
+	if (e.targetname != "")
+		for (q = SV_FindByName(e.targetname, world); q; q = SV_FindByName(e.targetname, q))
+			if (!q.vbsp_sp_kind)
+				return "its name is something frozen's too";
+	return "";
+};
+
+// Marks every door above something that cannot follow, however far down it hangs: a door can carry a turning bar that
+// carries a trigger, and folding the bar away would leave the trigger there unseen.
+void() SV_SpDoorLoads =
+{
+	local entity q, p;
+	local float d;
+
+	for (q = nextent(world); q; q = nextent(q))
+	{
+		if (q.parentname == "" || q.vbsp_sp_kind || q.model == "")
+			continue;
+		if (q.solid == SOLID_NOT && substring(q.classname, 0, 5) == "prop_")
+			continue;
+		p = q;
+		for (d = 0; d < 16 && p.parentname != ""; d = d + 1)
+		{
+			p = SV_FindByName(SV_SpParentName(p), world);
+			if (!p)
+				break;
+			if (p.vbsp_sp_door)
+				p.vbsp_sp_door = 2;
+		}
+	}
+};
+
+.float  vbsp_sp_asked;      // P3071: an output on the map opens or closes it
+void() SV_SpDoorKinds =
+{
+	local entity e, o;
+	local float d;
+
+	if (!findfloat(world, vbsp_sp_cand, SPK_DOORCAND))
+		return;
+	for (o = find(world, classname, "vbsp_output"); o; o = find(o, classname, "vbsp_output"))
+	{
+		if (strcasecmp(o.vbsp_io_input, "open") && strcasecmp(o.vbsp_io_input, "close") && strcasecmp(o.vbsp_io_input, "toggle"))
+			continue;
+		for (e = SV_FindByName(o.vbsp_io_target, world); e; e = SV_FindByName(o.vbsp_io_target, e))
+			e.vbsp_sp_asked = TRUE;
+	}
+	for (e = findfloat(world, vbsp_sp_cand, SPK_DOORCAND); e; e = findfloat(e, vbsp_sp_cand, SPK_DOORCAND))
+	{
+		if (e.solid != SOLID_NOT || e.vbsp_sp_kind)
+			continue;
+		if (!e.vbsp_sp_asked)
+		if (!(e.spawnflags & SF_DOOR_PUSE) || e.vbsp_mv_locked)
+			continue;                   // nothing ever opens it (surf_lt_unicorn's cube of 46)
+		d = SV_Key2(e.speed, e.Speed);
+		e.speed = (d > 0) ? d : 100;
+		if (e.classname == "func_door_rotating")
+		{
+			if (!e.distance)
+				continue;
+			e.movedistance = (e.spawnflags & 2) ? 0 - e.distance : e.distance;      // "Reverse Dir"
+			if (e.spawnflags & 64)
+				e.vbsp_sp_axis = '0 0 1';
+			else if (e.spawnflags & 128)
+				e.vbsp_sp_axis = '1 0 0';
+			else
+				e.vbsp_sp_axis = '0 1 0';
+			e.vbsp_sp_max = e.speed;
+			e.vbsp_sp_kind = SPK_ROT;
+		}
+		else
+		{
+			makevectors(e.movedir);
+			e.movedistance = fabs(v_forward_x) * (e.size_x - 2) + fabs(v_forward_y) * (e.size_y - 2)
+			               + fabs(v_forward_z) * (e.size_z - 2) - SV_Key2(e.lip, e.Lip);
+			if (e.movedistance <= 0)
+				continue;
+			e.vbsp_sp_axis = v_forward;
+			e.startposition = e.vbsp_sp_pos = e.vbsp_sp_ideal = 0;
+			e.vbsp_sp_kind = SPK_LIN;
+		}
+		e.vbsp_sp_t0 = time;
+		e.vbsp_sp_door = TRUE;
+		e.vbsp_sp_draw = SV_RotButtonDrawn(e);
+	}
+};
+
+// Drops the doors that have to stay, and with each whatever else answers to its name, until none is left to drop.
+void() SV_SpDoorPrune =
+{
+	local entity e, q, nx;
+	local float more;
+	local string why;
+
+	SV_SpDoorLoads();
+	more = TRUE;
+	while (more)
+	{
+		more = FALSE;
+		for (e = findfloat(world, vbsp_sp_cand, SPK_DOORCAND); e; e = nx)
+		{
+			nx = findfloat(e, vbsp_sp_cand, SPK_DOORCAND);
+			if (!e.vbsp_sp_door)
+				continue;
+			why = e.vbsp_sp_kind ? SV_SpDoorStays(e) : "its name is something frozen's too";
+			if (why == "")
+				continue;
+			dprint(sprintf("spin %s: %s '%s' stays, %s\n", e.model, e.classname, e.targetname, why));
+			e.vbsp_sp_kind = e.vbsp_sp_door = 0;
+			if (e.targetname != "")
+				for (q = SV_FindByName(e.targetname, world); q; q = SV_FindByName(e.targetname, q))
+					q.vbsp_sp_kind = 0;
+			more = TRUE;
+		}
+	}
+};
+
+// An arrival: the door's state, and its own way back after `wait` (DoorHitTop).
+void(entity e) SV_SpDoorArrive =
+{
+	e.vbsp_sp_doort = 0;
+	if (e.vbsp_mv_state == TS_GOING_UP)
+	{
+		e.vbsp_mv_state = TS_AT_TOP;
+		if (!e.vbsp_mv_stay && !(e.spawnflags & SF_DOOR_NOAUTORETURN))
+			e.vbsp_sp_doort = time + e.vbsp_mv_wait;
+	}
+	else if (e.vbsp_mv_state == TS_AT_TOP)
+		SV_DoorClose(e, e.vbsp_mv_act);
+	else
+		e.vbsp_mv_state = TS_AT_BOTTOM;
 };
 
 void(entity e) SV_SpRotUse =
@@ -13336,6 +13698,7 @@ void() SV_SpResolve =
 		e.vbsp_sp_axis = v_forward;
 		e.vbsp_sp_pos = e.vbsp_sp_ideal = e.startposition;
 	}
+	SV_SpDoorKinds();               // P3071
 	// One name, one object: if anything else answering to a mover's name stays frozen,
 	// the whole group does (surf_era's painting1_move is a non-solid *180 and a solid *181).
 	for (e = nextent(world); e; e = nextent(e))
@@ -13354,6 +13717,7 @@ void() SV_SpResolve =
 					q.vbsp_sp_kind = 0;
 			dprint(sprintf("spin %s: stays, %s also names something frozen\n", e.model, e.targetname));
 		}
+	SV_SpDoorPrune();
 	for (e = nextent(world); e; e = nextent(e))
 		if (!e.vbsp_sp_kind && e.parentname != "" && e.solid == SOLID_NOT && e.model != "")
 		if (substring(e.classname, 0, 5) == "prop_")
@@ -13419,6 +13783,8 @@ void() SV_SpResolve =
 		if (!e.vbsp_sp_need)
 		{
 			e.vbsp_sp_depth = 0;
+			if (e.vbsp_sp_door)
+				e.vbsp_sp_kind = e.vbsp_sp_door = 0;    // P3071: as frozen as before
 			continue;
 		}
 		vbsp_sp_maxdepth = max(vbsp_sp_maxdepth, e.vbsp_sp_depth);
@@ -13448,8 +13814,9 @@ void() SV_SpResolve =
 		if (e.vbsp_sp_kind == SPK_ROT)
 		{
 			nturn = nturn + 1;
-			dprint(sprintf("spin %s: turns, %g deg/s about %s%s\n", e.model, e.vbsp_sp_max,
-				vtos(e.vbsp_sp_axis), e.vbsp_sp_draw ? "" : " (draws nothing; its hull stays)"));
+			dprint(sprintf("spin %s: turns, %g deg/s about %s%s%s\n", e.model, e.vbsp_sp_max,
+				vtos(e.vbsp_sp_axis), e.vbsp_sp_door ? sprintf(", door '%s' %g deg", e.targetname, e.movedistance) : "",
+				e.vbsp_sp_draw ? "" : " (draws nothing; its hull stays)"));
 		}
 		else if (e.vbsp_sp_kind == SPK_LIN)
 		{
@@ -13861,6 +14228,7 @@ void(entity e) SV_SpDrop =
 		dprint(sprintf("spin %s: went solid, back at its spawn pose and stopped\n", e.model));
 	e.vbsp_sp_kind = 0;
 	e.vbsp_sp_depth = 0;
+	e.vbsp_sp_door = FALSE;             // P3071
 };
 
 void(entity e, vector o, vector a) SV_SpWrite =
@@ -14003,6 +14371,13 @@ void() SV_SpFrame =
 		else if (k == 0)
 			SV_FireOutput(e, "OnFullyClosed", e);
 	}
+	for (e = findfloat(world, vbsp_sp_door, TRUE); e; e = nx)
+	{
+		nx = findfloat(e, vbsp_sp_door, TRUE);	// P3071: its OnClose... is refused, an OnUser may still Kill e
+		if (e.vbsp_sp_doort)
+		if (time >= e.vbsp_sp_doort)
+			SV_SpDoorArrive(e);
+	}
 	for (d = 1; d <= vbsp_sp_maxdepth; d = d + 1)
 		for (e = findfloat(world, vbsp_sp_depth, d); e; e = findfloat(e, vbsp_sp_depth, d))
 			if (!e.vbsp_sp_cl || e.vbsp_sp_srv)
@@ -14045,6 +14420,9 @@ void() SV_SpFrame =
 			next = min(next, eta);
 		}
 	}
+	for (e = findfloat(world, vbsp_sp_door, TRUE); e; e = findfloat(e, vbsp_sp_door, TRUE))
+		if (e.vbsp_sp_doort)
+			next = min(next, e.vbsp_sp_doort);      // P3071
 	if (moving)
 		next = min(next, time + 0.05);
 	next = max(next, time);
@@ -14071,6 +14449,17 @@ float(entity t, string in, string pm) SV_SpinInput =
 	if (!vbsp_sp_resolved)
 	if (t.vbsp_sp_cand || t.classname == "phys_motor")	// P1726 review 1: a motor has no cand (keeps it out of
 		SV_SpResolve();                                  // func_rotating's loop); a delay-0 TurnOn at spawn lands
+	if (t.vbsp_sp_door)
+	{	// P3071: Open and Close go on to SV_DoorOpen / SV_DoorClose; Toggle does nothing on the way, or when locked
+		if (in != "toggle")
+			return FALSE;
+		if (!t.vbsp_mv_locked)
+		{
+			if (t.vbsp_mv_state == TS_AT_BOTTOM) SV_DoorOpen(t, world);
+			else if (t.vbsp_mv_state == TS_AT_TOP) SV_DoorClose(t, world);
+		}
+		return TRUE;
+	}
 	if (t.vbsp_sp_kind == SPK_LIN)
 	{
 		if (in == "open")
@@ -14717,7 +15106,9 @@ void(entity t, entity act) SV_DoorOpen =
 		else t.vbsp_door_slide = TRUE;
 		t.vbsp_door_gen = 0;
 	}
-	if (t.vbsp_door_slide || t.vbsp_door_rotate)
+	if (t.vbsp_sp_door)
+		SV_SpDoorSet(t, 1);             // P3071
+	else if (t.vbsp_door_slide || t.vbsp_door_rotate)
 		SV_SolidDoorMove(t, t.vbsp_door_open);
 	if (t.vbsp_mv_kind == MVK_DOOR)
 		SV_FireOutput(t, "OnOpen", act);
@@ -14737,7 +15128,9 @@ void(entity t, entity act) SV_DoorClose =
 		else t.vbsp_door_slide = TRUE;
 		t.vbsp_door_gen = 0;
 	}
-	if (t.vbsp_door_slide || t.vbsp_door_rotate)
+	if (t.vbsp_sp_door)
+		SV_SpDoorSet(t, 0);             // P3071
+	else if (t.vbsp_door_slide || t.vbsp_door_rotate)
 		SV_SolidDoorMove(t, t.vbsp_door_closed);
 	if (t.vbsp_mv_kind == MVK_DOOR)
 		SV_FireOutput(t, "OnClose", act);
@@ -15109,6 +15502,8 @@ void() SV_SpawnDoor =
 	else
 		SV_SpawnCoastDoor();
 	SV_SpawnGenDoor();                  // P2552
+	if (!self.vbsp_door_slide && !self.vbsp_door_rotate)
+		SV_SpDoorCand(self);            // P3071
 };
 
 void() func_door          = { SV_SpawnDoor(); };

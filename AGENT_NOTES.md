@@ -328,6 +328,8 @@ has one commit more than the release was built from (00fe047c): the new number i
   in, a spent trigger_once included. "Stands in" also needs box overlap: after a teleport the touch masks hold
   the trigger left behind until the next command's end edge. Subject line, developer 1: `mapstate: <name> at <why>: name '..'
   cleared|kept, class '..' cleared|kept, N trigger_once re-armed (K kept), M queued write(s) dropped`.
+  P3071: what it clears it replaces by what the map writes at the player's own spawn point (`now '..'` in that line), and going
+  from one box of a start to another of the same start on one packet resets nothing.
 - Readouts both builds print (sv_cheats 1): `cmd ent_named <name>` lists the PLAYER too when the map named it,
   with each entity's solid (an I/O-disabled brush or trigger reads 0); `cmd ent_io`'s "input(s) delivered" counts
   every fire (a trigger_once refiring, a delayed row landing). trigger_once bits exist only with lobby_enable 1.

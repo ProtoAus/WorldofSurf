@@ -4699,6 +4699,17 @@ ENGINE_PATCHES.md is a record, not a to-do -- put the item here as well.
 - `PF_runclientphys` never loads basevelocity (pr_cmds.c ~10351): nothing calls it today, but an
   SSQC `runstandardplayerphysics` would inherit the client's X/Y carrier on a listen server.
 
+## surf_bossfight and doors that let players through (P3071): what is left
+
+- **Solid props do not ride.** The six hands of surf_bossfight's two clocks are solid props on func_rotating, so they stand still
+  (`SV_SpResolve`). Turning only what is seen would leave the hull behind. Falsifier: `cmd spdump` lists them, and a player who
+  stands on the long hand is carried or pushed as in Momentum.
+- **env_spritetrail is not drawn** (`cl_sprites.qc`): 68 on surf_bossfight's trains, 2,773 on 132 maps. Its reason, that their
+  parents stand still here, no longer holds for parents csprogs moves (P1387, P3071).
+- **Doors with OnClose, OnFullyOpen or OnFullyClosed stay frozen**, and so do those a trigger or anything solid hangs on,
+  however far down: their outputs and triggers would reach a run. Review it as a gameplay change.
+- **Nothing opens a door by touch.** A Source door without "Use Opens" opens when a player walks into it.
+
 ## Decorative movers (P860): what review left open
 
 - **AddOutput after admission**: `SV_SpRawSelfOnly` (sv_entities.qc) and the name-group check run

@@ -193,6 +193,7 @@ void() PutClientInServer =
 	SV_TpDestReset(self);             // Patch 1050: first, so its OnEndTouch writes are cleared below
 	SV_MapStateDropRows(self, TRUE, -1);      // P2714: and those still queued
 	self.targetname   = "";
+	self.run_pickname = "";         // P3071
 	self.run_srcclass = "";           // Patch 865: AddOutput classname, same reasoning
 	self.run_namesrc = self.run_classsrc = world;     // P1874
 	self.run_zfprevok = FALSE;        // P2364
@@ -314,6 +315,7 @@ void() PutClientInServer =
 
 	Lobby_ApplyDimensions(self);
 	spot = SV_SelectSpawnPoint();
+	self.run_spawnspot = spot;      // P3071: SV_SpawnGives
 	if (spot)
 	{
 		// 1 unit up off the spawn pad, as in Source.

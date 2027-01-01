@@ -15798,6 +15798,26 @@ float(entity e, string word, float n) SV_TimerChatLeg =
 	return e.run_t_wantstage1;
 };
 
+// P3071: this packet took an armed player from one box of a start to another box of the same start (surf_bossfight's bed:
+// bedroom, two shafts of rooms, the pad, all one start in four boxes). No attempt lay between them, so the name the map
+// gave him and its writes still on their way are this attempt's.
+.float  run_t_startmove;
+float(entity e, float z) SV_TimerStartMove =
+{
+	local float a;
+
+	if (e.run_t_state != TS_ARMED)
+		return FALSE;
+	a = e.run_t_armzone;
+	if (a < 0 || z < 0 || a == z)
+		return FALSE;
+	if (zone_type[a] != zone_type[z])
+		return FALSE;
+	if (zone_track[a] != zone_track[z])
+		return FALSE;
+	return zone_seg[a] == zone_seg[z];
+};
+
 // Stand in a zone a run can begin from.  Arms it; the timer does not start
 // until you leave THAT zone -- see the start check in SV_TimerFrame.
 void(entity e, float z) SV_TimerArm =
@@ -15823,7 +15843,7 @@ void(entity e, float z) SV_TimerArm =
 		if (e.run_t_pendarm >= 0)
 		if (SV_ZoneSameBox(z, e.run_t_pendarm))
 			handover = TRUE;
-		if (!handover)
+		if (!handover && !e.run_t_startmove)
 			SV_MapStateReset(e, FALSE, "a new attempt");
 		SV_BankNewAttempt(e);
 	}
@@ -19242,6 +19262,7 @@ void(entity e) SV_TimerFrame =
 
 	  The FINISHED arm is a stage run's handover -- see run_t_pendarm.
 	*/
+	e.run_t_startmove = SV_TimerStartMove(e, az);       // P3071: before step 1 starts a run that step 2 arms again
 	if (e.run_t_state == TS_FINISHED)
 	{
 		if (e.run_t_pendarm >= 0)
@@ -19375,6 +19396,7 @@ void(entity e) SV_TimerFrame =
 			SV_TimerTryArm(e, az);
 		e.run_t_azone = az;
 	}
+	e.run_t_startmove = FALSE;
 
 	/*
 	  Patch 775: a map teleport that leaves you armed in that box forgives a hopped
