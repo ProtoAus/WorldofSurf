@@ -9,13 +9,89 @@ float tr_req_save[TR_REQUESTS];
 float tr_req_head, tr_req_n, tr_req_at, tr_req_dispatch;
 float tr_req_opsave;            // P1547: tr_req_wait is a WOP_SAVE's (-1 until its command carries it)
 float wop_opsave;               // P1547: WarpOp_Save took the save being dispatched
+/* P3080: a save pressed while an earlier one on a command is unanswered used to wait here for that answer, so at
+   300 ms it was made a round trip late, wherever the body was by then, and a load pressed after it waited too.
+   Both ride commands, in order, so the new one goes at once; the older ones wait here for their own tickets
+   (oldest first), each with the line it was pressed on. Never any without tr_req_wait, the newest. */
+#define TR_OPSAVES 8
+float tr_op_want;                       // the list's count once every one of them has landed
+float tr_op_n, tr_op_tag[TR_OPSAVES], tr_op_raw[TR_OPSAVES], tr_op_rn[TR_OPSAVES], tr_op_tick[TR_OPSAVES], tr_op_end[TR_OPSAVES];
+float() WarpOp_SaveReady;               // cl_warpop.qc
+float() WarpOp_Token;
+float() WarpOp_Cnt;
+float() WarpOp_SavesOut;
 float() Rewind_Waiting;
 void() Trail_RequestSend;
 float() WarpOp_AnyPending;              // cl_warpop.qc
 
+// P3080: the oldest n of them are answered, or never will be.
+void(float n) Trail_OpSaveDrop =
+{
+	local float i;
+	for (i = 0; i < tr_op_n; i = i + 1)
+	{
+		if (i < n)
+		{
+			if (tr_op_raw[i] >= 1)
+				buf_del(tr_op_raw[i]);
+			continue;
+		}
+		tr_op_tag[i - n] = tr_op_tag[i];
+		tr_op_raw[i - n] = tr_op_raw[i];
+		tr_op_rn[i - n] = tr_op_rn[i];
+		tr_op_tick[i - n] = tr_op_tick[i];
+		tr_op_end[i - n] = tr_op_end[i];
+	}
+	tr_op_n = max(0, tr_op_n - n);
+};
+
+// P3080: the save being waited for steps back so the next one can go now. FALSE: it has to wait its turn.
+float() Trail_OpSavePark =
+{
+	if (!tr_req_opsave || tr_op_n >= TR_OPSAVES || !WarpOp_Token() || !WarpOp_SaveReady())
+		return FALSE;
+	tr_op_want = (tr_op_n ? tr_op_want : WarpOp_Cnt() + WarpOp_SavesOut()) + 1;
+	tr_op_tag[tr_op_n] = tr_req_wait;
+	tr_op_raw[tr_op_n] = tr_rep_raw;
+	tr_op_rn[tr_op_n] = tr_rep_n;
+	tr_op_tick[tr_op_n] = tr_rep_tick;
+	tr_op_end[tr_op_n] = tr_rep_end;
+	tr_op_n = tr_op_n + 1;
+	tr_rep_raw = tr_rep_n = 0;
+	tr_req_wait = tr_req_opsave = 0;
+	return TRUE;
+};
+
+// P3080: a load was answered: their lines are the attempt's before it, and the saves came after it (an earlier
+// one's answer is taken first). Each is written from the line as it is now, as the newest one's is.
+void() Trail_OpSaveRebase =
+{
+	local float i;
+	for (i = 0; i < tr_op_n; i = i + 1)
+	{
+		if (tr_op_raw[i] >= 1)
+			buf_del(tr_op_raw[i]);
+		tr_op_raw[i] = tr_op_rn[i] = 0;
+	}
+};
+
+// P3080: the ticket of a save that had none yet: the oldest such, as commands carry them in order.
+float(float tag) Trail_OpSaveTag =
+{
+	local float i;
+	for (i = 0; i < tr_op_n; i = i + 1)
+		if (tr_op_tag[i] == -1)
+		{
+			tr_op_tag[i] = tag;
+			return TRUE;
+		}
+	return FALSE;
+};
+
 void() Trail_RequestReset =
 {
 	local float i;
+	Trail_OpSaveDrop(tr_op_n);
 	for (i = 0; i < TR_REQUESTS; i = i + 1)
 	{
 		if (tr_req_raw[i] >= 1)
@@ -37,6 +113,8 @@ void(float seq) Trail_OpSaveCarried =
 {
 	local float tag;
 	tag = FS_SaveOpTag(seq);
+	if (Trail_OpSaveTag(tag))
+		return;                         // P3080: an older one's
 	if (tr_req_opsave && tr_req_wait == -1)
 		tr_req_wait = tag;
 	tr_ticket = tr_saveack = tag;
@@ -90,8 +168,14 @@ float(string c) Trail_Request =
 	tr_req_cmd[i] = strzone(c);
 	tr_req_n = tr_req_n + 1;
 	// Preserve 1 then 2 ordering even within one command-buffer pass.
-	if (!tr_req_wait && tr_req_n == 1 && !Rewind_Waiting())
-		Trail_RequestSend();
+	if (tr_req_n == 1 && !Rewind_Waiting())
+	{
+		i = !tr_req_wait;
+		if (!i && saving && !strcmp(c, "sl_save"))
+			i = Trail_OpSavePark();     // P3080
+		if (i)
+			Trail_RequestSend();
+	}
 	return TRUE;
 };
 
@@ -160,9 +244,29 @@ float() Trail_RequestFifoLoad =
 // Before the latest-event load can clear/rebase the current visual history.
 void() Trail_SaveAnswerFrame =
 {
-	local float op;
+	local float op, i, ack, raw, rn, tick, endt, wait;
 	if (!LT_StatsAreMine() || !tr_req_wait)
 		return;
+	// P3080: an older save's answer, with the line that save was pressed on. Any before it were answered too and
+	// that answer never seen (two in one snapshot, a lost packet): their lines are not kept.
+	ack = getstatf(STAT_FS_SLSAVEACK);
+	for (i = 0; i < tr_op_n; i = i + 1)
+		if (ack > 0 && tr_op_tag[i] == ack)
+		{
+			raw = tr_rep_raw; rn = tr_rep_n; tick = tr_rep_tick; endt = tr_rep_end;
+			tr_rep_raw = tr_op_raw[i]; tr_rep_n = tr_op_rn[i]; tr_rep_tick = tr_op_tick[i]; tr_rep_end = tr_op_end[i];
+			tr_op_raw[i] = 0;
+			wait = tr_req_wait;
+			tr_req_wait = ack;              // Trail_Save asks whose answer this is
+			op = getstatf(STAT_FS_SLSAVEOP);
+			if (FS_SlopOp(op) == SLOP_SAVED)
+				Trail_Save(FS_SlopId(op), getstatf(STAT_FS_SLSAVETICK));
+			Trail_ReplayClear();
+			tr_req_wait = wait;
+			tr_rep_raw = raw; tr_rep_n = rn; tr_rep_tick = tick; tr_rep_end = endt;
+			Trail_OpSaveDrop(i + 1);
+			return;
+		}
 	if (getstatf(STAT_FS_SLSAVEACK) != tr_req_wait)
 		return;
 	op = getstatf(STAT_FS_SLSAVEOP);
@@ -194,6 +298,12 @@ void() Trail_RequestFrame =
 		}
 		tr_req_wait = tr_req_opsave = 0;
 		Trail_ReplayClear();
+		if (tr_op_n)                    // P3080: the newest is answered and these were not
+		{
+			if (getstatf(STAT_FS_SAVECOUNT) < tr_op_want)   // else only the answer was lost: they are in the list
+			print("^3save: no answer from the server -- if it is not in your list, save again\n");
+			Trail_OpSaveDrop(tr_op_n);
+		}
 	}
 	if (!Rewind_Waiting())
 	while (tr_req_n && !tr_req_wait)

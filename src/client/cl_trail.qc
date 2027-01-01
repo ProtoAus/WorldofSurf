@@ -596,6 +596,7 @@ void() Trail_Frame =
 			}
 			if (!tr_rep_go || SaveEvent_Tag() != tr_rep_ack)
 				Trail_ReplayClear();
+			Trail_OpSaveRebase();       // P3080
 			if (tr_rep_raw >= 1)
 			{
 				if (tr_raw >= 1)

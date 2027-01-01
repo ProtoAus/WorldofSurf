@@ -112,6 +112,9 @@ vector *wop_legang;             // pitch, yaw, WOPD_* (WOPD_NONE: no answer)
 string wop_legsrc;              // the six strings they were parsed from
 float  *wop_blind;              // Patch 759: WOPB_* -- sent unpredicted
 float  *wop_cap;                // P1547: a WOP_SAVE's row has been taken at its command (WarpOp_Apply)
+float  *wop_svhold;             // P3080: a WOP_SAVE pressed under a hold, and the held row's speed
+vector *wop_svvel;
+float  wop_svheld;              // ...of the press WarpOp_SaveReady just passed
 float  wop_pmduck;              // P1547: the last predicted move's hull: 1 ducked, 0 standing, -1 neither
 float  wop_saveseq, wop_saveat; // P1547: the carried WOP_SAVE's command, and since when it is acked unanswered
 float  wop_savelag;             // P1547: the round trip when a command carried it (commands in flight)
@@ -199,6 +202,8 @@ float(float rwgo) WarpOp_AbleEx =
 		wop_ang  = memalloc(sizeof(vector) * WOP_RING);
 		wop_blind = memalloc(sizeof(float) * WOP_RING);
 		wop_cap   = memalloc(sizeof(float) * WOP_RING);
+		wop_svhold = memalloc(sizeof(float) * WOP_RING);
+		wop_svvel  = memalloc(sizeof(vector) * WOP_RING);
 		wop_clk   = memalloc(sizeof(float) * WOP_RING);
 		wop_car   = memalloc(sizeof(float) * WOP_RING);
 	}
@@ -531,6 +536,63 @@ float() WarpOp_SaveSlot =
 	return j;
 };
 
+// P3080: how many saves the server has not answered; -1: one is past WarpOp_Unanswered's 1 s and still not acked,
+// so the list is not known here (P1753 review).
+float() WarpOp_SavesOut =
+{
+	local float i, n;
+
+	n = 0;
+	for (i = 0; i < WOP_RING; i = i + 1)
+		if (wop_op[i] == WOP_SAVE)
+		{
+			if (WarpOp_Unanswered(i))
+				n = n + 1;
+			else if (wop_seq[i] > 0 && wop_seq[i] > WarpOp_Ack())
+				return -1;
+		}
+	return n;
+};
+// The n-th of them, oldest first (1 up); -1 none.
+float(float n) WarpOp_SaveNth =
+{
+	local float i, j, q;
+
+	j = -1;
+	for (q = -1; n > 0; n = n - 1)
+	{
+		j = -1;
+		for (i = 0; i < WOP_RING; i = i + 1)
+			if (wop_op[i] == WOP_SAVE && WarpOp_Unanswered(i) && wop_q[i] > q)
+			if (j < 0 || wop_q[i] < wop_q[j])
+				j = i;
+		if (j < 0)
+			return -1;
+		q = wop_q[j];
+	}
+	return j;
+};
+
+// P3080: a save under a hold is refused while that load is still opening (a live run, P1863), which nothing here
+// says. TRUE when op lands the same either way: none is out, or a load right behind it (the held row is that place).
+float(float op, float j) WarpOp_SaveSure =
+{
+	local float i, held;
+
+	held = FALSE;
+	for (i = 0; i < WOP_RING; i = i + 1)
+		if (wop_op[i] == WOP_SAVE && wop_svhold[i] && WarpOp_Unanswered(i))
+			held = TRUE;
+	if (!held)
+		return TRUE;
+	if (op != WOP_LOAD && op != WOP_LOADNOW)
+		return FALSE;
+	for (i = 0; i < WOP_RING; i = i + 1)
+		if (wop_op[i] >= WOP_NEXT && wop_op[i] <= WOP_LAST && WarpOp_Unanswered(i) && wop_q[i] > wop_q[j])
+			return FALSE;
+	return TRUE;
+};
+
 /*
   The row a load or step lands on, after every load and step still unanswered,
   into wop_tgorg/tgang/tgvel (zero when FALSE).  FALSE when it is not one the
@@ -589,7 +651,7 @@ float(float idx, float cnt, float bq) WarpOp_Walk =
 
 float(float op) WarpOp_Row =
 {
-	local float cnt, i0, idx, i, j, n;
+	local float cnt, i0, idx, j, n;
 
 	wop_tgorg = '0 0 0';
 	wop_tgang = '0 0 0';
@@ -609,25 +671,28 @@ float(float op) WarpOp_Row =
 		SaveLoc_Resync();
 		if (rec_sl_sent != getstatf(STAT_FS_SLACK))
 			return FALSE;
-		for (i = 0; i < WOP_RING; i = i + 1)
-			if (i != j && wop_op[i] == WOP_SAVE && WarpOp_Unanswered(i))
-				return FALSE;               // two saves in flight
 		if (wop_c_ok && wop_c_slack != getstatf(STAT_FS_SLACK))
 			return FALSE;
 		cnt = WarpOp_Cnt();
 		i0 = WarpOp_Idx();
-		if (cnt >= FS_MAXSAVES)
+		n = WarpOp_SavesOut();
+		if (n < 0 || !WarpOp_SaveSure(op, j))
+			return FALSE;
+		n = cnt + n;                        // P3080: each of them is a row at the end, the newest the cursor
+		if (n > FS_MAXSAVES)
 			return FALSE;                   // the save may be refused: the list is full
 		if (op != WOP_LOAD && op != WOP_LOADNOW)    // round 2: a load behind the map's first save stays predicted (P1547)
 		if (cnt < 1 || sl_delall_show || (sl_delall_at > 0 && cltime - sl_delall_at < 10 && cltime >= sl_delall_at))
 			return FALSE;                   // review: saves off (count 0), or a delete-all may still be sweeping
-		n = cnt + 1;
 		idx = WarpOp_Walk(n, n, wop_q[j]);
 		if (idx < 0)
 			return FALSE;
 		idx = WarpOp_StepIdx(op, idx, n);
-		if (idx == n)
+		if (idx > cnt)
 		{
+			j = WarpOp_SaveNth(idx - cnt);
+			if (j < 0 || !wop_cap[j])
+				return FALSE;
 			wop_tgorg = wop_org[j];
 			wop_tgang = wop_ang[j];
 			wop_tgang_z = wop_duck[j];
@@ -641,10 +706,8 @@ float(float op) WarpOp_Row =
 			return FALSE;
 		return WarpOp_RowAt(idx, i0, cnt);
 	}
-	// P1753 review: a save past WarpOp_Unanswered's 1 s and still not acked -- the window predates it.
-	for (i = 0; i < WOP_RING; i = i + 1)
-		if (wop_op[i] == WOP_SAVE && wop_seq[i] > 0 && wop_seq[i] > WarpOp_Ack())
-			return FALSE;
+	if (WarpOp_SavesOut() < 0)
+		return FALSE;
 	// P1238: string stats follow the numeric ones, so a fresh sl_save's ack (STAT_FS_SLACK) can land a
 	// packet before the cursor string that answers it: predict nothing until they agree.
 	if (wop_c_ok && wop_c_slack != getstatf(STAT_FS_SLACK))
@@ -784,19 +847,22 @@ float() WarpOp_PredList =
 	j = WarpOp_SaveSlot();
 	if (j >= 0)
 	{
-		if (cnt >= FS_MAXSAVES)
+		n = WarpOp_SavesOut();
+		if (n < 0 || !WarpOp_SaveSure(WOP_NEXT, j))     // P3080
 			return FALSE;
-		for (n = 0; n < WOP_RING; n = n + 1)
-			if (n != j && wop_op[n] == WOP_SAVE && WarpOp_Unanswered(n))
-				return FALSE;               // two saves in flight
-		n = cnt + 1;
+		n = cnt + n;
+		if (n > FS_MAXSAVES)
+			return FALSE;
 		idx = WarpOp_Walk(n, n, wop_q[j]);
 		if (idx < 0)
 			return FALSE;
 		wop_pl_idx = idx;
 		wop_pl_cnt = n;
-		if (idx == n)
-			wop_pl_clk = WarpOp_SaveClk(j);
+		if (idx > cnt)
+		{
+			j = WarpOp_SaveNth(idx - cnt);
+			wop_pl_clk = (j < 0) ? -1 : WarpOp_SaveClk(j);
+		}
 		else if (cnt >= 1 && i0 >= 1 && i0 <= cnt && WarpOp_RowAt(idx, i0, cnt))
 			wop_pl_clk = wop_tgstore;
 	}
@@ -847,14 +913,20 @@ float(float n) WarpOp_GotoOp =
 	return 0;
 };
 
-// One charge of SV_SaveLocRate's bucket; FALSE when the server would refuse.
-float() WarpOp_Charge =
+// SV_SaveLocRate's bucket now: TRUE when it has a charge left.
+float() WarpOp_Token =
 {
 	if (cltime < wop_tokt)
 		wop_tokt = cltime;
 	wop_tok = min(SL_TOKRATE, wop_tok + (cltime - wop_tokt) * SL_TOKRATE);
 	wop_tokt = cltime;
-	if (wop_tok < 1)
+	return (wop_tok >= 1);
+};
+
+// One charge of it; FALSE when the server would refuse.
+float() WarpOp_Charge =
+{
+	if (!WarpOp_Token())
 		return FALSE;
 	wop_tok = wop_tok - 1;
 	return TRUE;
@@ -1037,6 +1109,23 @@ float(float flip) WarpOp_LegMayFlip =
 	return FALSE;
 };
 
+// P3080: every move still unanswered is a `!r` predicted to org: the leg and its start are where they were at that
+// press, so another lands there as well (it was sent blind and put the body back a round trip later).
+float(vector org) WarpOp_ResetAgain =
+{
+	local float i, op;
+
+	for (i = 0; i < WOP_RING; i = i + 1)
+	{
+		op = wop_op[i];
+		if (!WarpOp_Unanswered(i) || op == WOP_RELEASE || op == WOP_NCUP || op == WOP_NCDOWN)
+			continue;
+		if (op != WOP_RESET || wop_blind[i] || wop_org[i] != org)
+			return FALSE;
+	}
+	return TRUE;
+};
+
 // `!r`, `!m`, `!s N`, `!b N` (WOP_RESET, WOP_SPAWN, WOP_STAGE1 + N - 1,
 // WOP_BONUS1 + N - 1).  FALSE: send the old command instead.
 float(float op) WarpOp_ResetTry =
@@ -1090,7 +1179,11 @@ float(float op) WarpOp_ResetTry =
 	ang_z = (ang_z == WOPD_ANG);
 	// Patch 759: any op still unanswered can move the leg or restore the run state
 	// `!r`'s published destination was read from: sent in order, unpredicted.
-	blind = (rec_sl_holding || (op == WOP_RESET && WarpOp_Pending(WOPP_MOVE)) || nodest);
+	blind = (rec_sl_holding || nodest);
+	if (op == WOP_RESET && !blind)
+	if (WarpOp_Pending(WOPP_MOVE))
+	if (flip || !WarpOp_ResetAgain(org))
+		blind = TRUE;
 	if (flip && !blind)
 	if (WarpOp_DestMayFlip())
 	{
@@ -1260,26 +1353,37 @@ float() WarpOp_Load =
 /*
   P1547: the live save at one command (SV_WarpOpCommand's WOP_SAVE), so a load pressed before its answer
   rides behind it, predicted from the row taken at the save's command (WarpOp_Apply). Only where the
-  server's PlayerPreThink row is the one predicted here: not held (a held save keeps its row's speed),
-  nothing blind and no sl_ stringcmd unanswered ahead of it (a reliable can run after a later command).
+  server's PlayerPreThink row is the one predicted here: nothing blind and no sl_ stringcmd
+  unanswered ahead of it (a reliable can run after a later command).
   FALSE: send sl_save. Its ticket is bound when a command carries it (Trail_OpSaveCarried).
 */
-float(float charged) WarpOp_Save =
+float() WarpOp_RelVel;
+vector wop_relv;
+float() WarpOp_SaveReady =
 {
 	local float i;
 
-	if (!charged || serverkey("fs_wopsave") != "1" || !WarpOp_Able())
+	if (serverkey("fs_wopsave") != "1" || !WarpOp_Able())
 		return FALSE;
 	// An impulse escapes a TAS pause and stops a tape or plan (sv_tas.h SV_TASPlan): the stringcmd does not.
 	if ((getstatf(STAT_FS_TIMERFLAGS) & TF_TAS) || getstatf(STAT_FS_TASPAUSE) || getstatf(STAT_FS_TASPENDING) ||
 	    getstatf(STAT_FS_TASPLANMODE) || getstatf(STAT_FS_TASREPLAY) == TAS_TAPE_ACTIVE ||
 	    getstatf(STAT_FS_TASREPLAY) == TAS_TAPE_STAGING)
 		return FALSE;
-	if (rec_sl_holding || wop_pmduck < 0)
+	if (wop_pmduck < 0)
 		return FALSE;
+	// P3080: under the load key's hold the server writes the held row's speed (SV_SaveLocCreate), known here. The
+	// stringcmd this was went out behind the unanswered load and ran a round trip later, after the key was let go.
+	wop_svheld = rec_sl_holding;
+	if (rec_sl_holding)
+	{
+		if (wop_rwgo_on || WarpOp_RelVel())
+			return FALSE;
+	}
+	else
 	// Held on the server: only with this client's release queued or carried and not yet acked (the
 	// backstop's case would save the hold's row speed against a replay that has none).
-	if (getstatf(STAT_FS_HOLD))
+	if (getstatf(STAT_FS_HOLD) && !WarpOp_Pending(WOPP_RESET))  // P3080: or a predicted reset ahead, which lets go
 	if (!(wop_relseq < 0 || (wop_relseq > 0 && servercommandframe < wop_relseq)))
 		return FALSE;
 	if (cltime - wop_strat < 1 && cltime >= wop_strat)
@@ -1290,8 +1394,17 @@ float(float charged) WarpOp_Save =
 	for (i = 0; i < WOP_RING; i = i + 1)
 		if (wop_blind[i] == WOPB_BLIND && WarpOp_Unanswered(i))
 			return FALSE;
+	return (WarpOp_Slot() >= 0);
+};
+
+float(float charged) WarpOp_Save =
+{
+	if (!charged || !WarpOp_SaveReady())
+		return FALSE;
 	if (!WarpOp_Queue(WOP_SAVE, '0 0 0', '0 0 0', '0 0 0', 0))
 		return FALSE;
+	wop_svvel[wop_slot] = wop_relv;
+	wop_svhold[wop_slot] = wop_svheld;
 	wop_cap[wop_slot] = FALSE;
 	wop_opsave = TRUE;
 	tr_saveack = -1;
@@ -1309,6 +1422,8 @@ void() WarpOp_SaveExpired =
 	SaveLoc_Resync();
 	rec_sl_sent = rec_sl_sent + 1;
 	localcmd(strcat("cmd ", Trail_Command("sl_save"), "\n"));
+	if (Trail_OpSaveTag(tr_saveack))
+		return;                         // P3080: an older one's
 	if (tr_req_opsave && tr_req_wait == -1)
 	{
 		tr_req_wait = tr_saveack;
@@ -1347,6 +1462,7 @@ void() WarpOp_SaveFrame =
 	print("^3save: no answer from the server -- if it is not in your list, save again\n");
 	tr_req_wait = tr_req_opsave = 0;
 	Trail_ReplayClear();
+	Trail_OpSaveDrop(tr_op_n);
 };
 
 /*
@@ -1475,12 +1591,11 @@ float() WarpOp_LoadNow =
 
 // Letting go of a predicted hold.  The speed is the held row's, once the server
 // says which row that is (3-6 can move it while held).  FALSE: send sl_holdoff.
-vector wop_relv;
 // The release's speed into wop_relv; TRUE when it is not known here and the release would go blind.
 float() WarpOp_RelVel =
 {
 	local vector v;
-	local float blind;
+	local float blind, i;
 
 	v = wop_loadvel;
 	blind = FALSE;
@@ -1505,11 +1620,17 @@ float() WarpOp_RelVel =
 	}
 	else if (WarpOp_Pending(WOPP_HOLDROW))
 	{
-		blind = !WarpOp_Row(WOP_LOAD);
-		if (!blind)
+		i = WarpOp_SaveSlot();
+		if (i >= 0 && wop_svhold[i] && !wop_cap[i] && WarpOp_SaveSure(WOP_LOAD, i))
+			v = wop_svvel[i];           // P3080: saved in this hold a moment ago, its command not predicted yet
+		else
 		{
-			v = wop_tgvel;
-			wop_relcar = wop_tgcar;
+			blind = !WarpOp_Row(WOP_LOAD);
+			if (!blind)
+			{
+				v = wop_tgvel;
+				wop_relcar = wop_tgcar;
+			}
 		}
 	}
 	else if (wop_c_ok)
@@ -1936,7 +2057,7 @@ void(float op, float i) WarpOp_Apply =
 		if (wop_cap[i] && wop_seq[i] <= servercommandframe)
 			return;
 		wop_org[i] = WarpOp_Round4(predinput_origin);
-		wop_vel[i] = WarpOp_Round4(predinput_velocity);
+		wop_vel[i] = (wop_svhold[i] && predinput_pmtype == WOP_PM_NONE) ? wop_svvel[i] : WarpOp_Round4(predinput_velocity);
 		wop_car[i] = (predinput_version >= 2973) ? predinput_carry : -1;
 		if (wop_seq[i] == servercommandframe + 1)
 			wop_duck[i] = ((getstatf(STAT_FS_PMFLAGS) & PMF_DUCKED) != 0);

@@ -21,6 +21,10 @@
 
 ## next
 
+### P3080 Quick saves are instant at high ping
+- At high ping, a second save pressed right after the first was made up to a full ping late, further along your path, and a load after it waited too. Each save now keeps the place where you pressed it.
+- The same goes for a save while you still hold the load key, a save right after !r, and !r pressed twice.
+
 ### P3079 A new standard HUD layout
 - The HUD starts in a new layout: speed lower on the screen, a thinner strafe bar, keys and mouse at the bottom right, players and spectators near the top right, the run comparison on the left.
 - The split list and the key hints start off, and the run comparison starts on. All three are in the HUD editor (hud_edit).

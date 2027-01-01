@@ -10,6 +10,11 @@
 
 - With 0.2.27 on the lobbies, pick bhop_corrida in the Maps list: a lobby goes there and you can play it. Before, that lobby went offline.
 
+## P3080: quick saves at high ping (2 Jan)
+
+- On a lobby with 200 ping or more: while surfing, press save two or three times quickly, then load. You must land at once where you pressed the last save. Step back with the previous-save key: each save must be at its own place.
+- Hold load, press save, let go, load again: no wait.
+
 ## P3076: the simpler HUD editor (2 Jan)
 
 - Open it: is anything left that you never use, or gone that you miss? The save, video and vote menus cannot be moved any more, since they never show while the editor is open.
