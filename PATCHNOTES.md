@@ -24,6 +24,13 @@
 ### P3077 Finer sliders in the key bindings list
 - In the new key bindings list the sensitivity slider goes from 0 to 1 and the turn speed slider from 20 to 420, so a small move is a small change. Click the number to type a value outside that.
 
+### P3076 A simpler HUD editor
+- The HUD editor has 14 rows instead of 21, and most of them only a few settings. Only what is switched on has an outline.
+- Right-click a part of the HUD, or its name in the list, to put it back how it shipped: its place, its size and its settings.
+- Demo lines is one row for every run's line: how much of them you see, the run labels and the ghost. Its box hides or shows them all.
+- The timer, the chat, the run graph and the Surf Adviser are switches in Display Info now.
+- What you had set stays as it was. Settings without a row still work from the console, and reset all puts them back too.
+
 ### P3074 Loading a save right after a fail is smooth at high ping
 - At high ping, loading a save right after falling (or loading twice quickly) turned your view back a moment later. Your view now stays where you turn it.
 

@@ -78,9 +78,7 @@ float  he_wheel;                // notches whose press the list took (1 up, 2 do
 float  ui_he_armed;
 float  ui_he_armat;
 
-void(float r) HE_Default;       // defined at the bottom; the panel's reset chips
-                                // call it, and QuakeC wants the name first
-void() HE_ResetAll;             // build 66, and the same story
+void() HE_ResetAll;             // defined at the bottom; the panel's chip calls it
 
 /*
   THE ELEMENT TABLE.
@@ -284,8 +282,6 @@ void() HE_BuildTable =
 		return;
 
 	//      id         label         x cvar           y cvar           on cvar        ox  anchor    nw   nh
-	HE_Add("timer",   "Timer",      "hud_timer_x",   "hud_timer_y",   "hud_timer",    0, HEA_CT,   90,  32);
-	HE_Text("hud_timer_size",    "32 48 64 80", 32);     // display; 64 from build 66
 	HE_Add("splits",  "Splits",     "hud_splits_x",  "hud_splits_y",  "hud_splits",   0, HEA_LC,  201,  40);
 	HE_Text("hud_splits_size",   "12 14 16 20",  7);     // mono; 14 today
 	HE_Add("seq",     "Segments",   "hud_seq_x",     "hud_seq_y",     "hud_seq",      1, HEA_RC,  110, 100);
@@ -307,18 +303,10 @@ void() HE_BuildTable =
 	HE_Text("hud_speed_size",    "40 48 64 80", 32);     // display; 64 at hud_scale 2 (Patch 637)
 	HE_Add("banner",  "Banner",     "hud_banner_x",  "hud_banner_y",  "hud_banner",   0, HEA_CT,  300,  50);
 	HE_Text("hud_banner_size",   "40 48 64 80", 32);     // the unit (hero = 32u); 64 at scale 2
-	// Patch 798: no Spectate row; Who's watching is in Display Info, spec_dist console only.
-	// The line types have independent switches; this row is an options pane,
-	// not a misleading master toggle that only turns off the open demo.
-	HE_Add("lines",   "Run lines",  "",              "",              "",             1, HEA_CT,  0,   0);
-	// Patch 661: what is written on them (names, the marks' numbers), options only.
-	HE_Add("labels",  "Line labels","",              "",              "",             1, HEA_CT,  0,   0);
-	// Patch 746: the race ghost, options only.
-	HE_Add("ghost",   "Ghost",      "",              "",              "",             1, HEA_CT,  0,   0);
-	// Patch 610: the HUD's run graph. It draws only while a line is ticked, so the
-	// outline here is usually the nominal one.
-	HE_Add("graph",   "Run graph",  "hud_linegraph_x", "hud_linegraph_y", "hud_linegraph", 0, HEA_RT, 150, 80);
-	HE_Text("hud_linegraph_size", "16 20 24 28", 8);     // UI; 16 at hud_scale 2
+	// Patch 798: no Spectate row; spec_dist is console only.
+	// P3076 (Lex): one row for every run's line, its square all of them at once (HE_IsOn, HE_SetOn); the labels and
+	// the ghost are switches in it, no panes of their own.
+	HE_Add("lines",   "Demo lines", "",              "",              "hud_watch_path", 1, HEA_CT, 0,   0);
 	// Patch 779: you against the ghost's line (cl_compare.qc).
 	HE_Add("compare", "Comparison", "hud_compare_x", "hud_compare_y", "hud_compare", 0, HEA_LT, 240, 120);
 	HE_Text("hud_compare_size",  "12 14 16 20",  8);     // mono; 16 at hud_scale 2
@@ -327,16 +315,9 @@ void() HE_BuildTable =
 	// Patch 798: listed as Input display, the key block and the pad together; its
 	// outline out in the world is still "Mouse" (HUD_EditDraw).
 	HE_Add("mouse",   "Input display", "hud_mouse_x", "hud_mouse_y",  "hud_mouse",    0, HEA_LT,   83,  52);
-	// Patch 824: the chat box; its anchor is the bottom-left corner (Chat_Draw hands it
-	// over), and while the editor is up the box draws open so its settings show.
-	HE_Add("chat",    "Chat",       "hud_chat_x",    "hud_chat_y",    "hud_chat",     0, HEA_LB,  340, 170);
-	he_chatrow = he_n - 1;
-	HE_Text("hud_chat_size",     "16 20 24 28", 10);     // UI; 20 at hud_scale 2
 	// P1821: the server's players, their stage and run time (cl_players.qc Players_DrawHud).
 	HE_Add("players", "Players",    "hud_players_x", "hud_players_y", "hud_players",  0, HEA_RT,  110,  40);
 	HE_Text("hud_players_size",  "12 16 20 24",  8);     // UI; 16 at hud_scale 2
-	// P1227: how a load holds you, options only.
-	HE_Add("saves",   "Save & load",  "",             "",              "",             1, HEA_CT,    0,   0);
 	// Patch 798: switches for elements with no list row of their own, options only.
 	HE_Add("display", "Display Info", "",             "",              "",             0, HEA_CT,    0,   0);
 	/*
@@ -349,8 +330,23 @@ void() HE_BuildTable =
 	  The ORDER matters and is why they are all at the bottom: the list loop skips
 	  them, so a hidden row in the middle would leave no visible gap -- but the
 	  world pass and both console subcommands still walk the table in order, and
-	  keeping the listed seven contiguous at the top means the two orders agree.
+	  keeping the listed rows contiguous at the top means the two orders agree.
 	*/
+	// P3076 (Lex): these three lost their row; their switches are in Display Info.
+	HE_Add("timer",   "Timer",      "hud_timer_x",   "hud_timer_y",   "hud_timer",    0, HEA_CT,   90,  32);
+	HE_Text("hud_timer_size",    "32 48 64 80", 32);     // display; 64 from build 66
+	HE_Hide();
+	// Patch 824: the chat box; its anchor is the bottom-left corner (Chat_Draw hands it
+	// over), and while the editor is up the box draws open so its settings show.
+	HE_Add("chat",    "Chat",       "hud_chat_x",    "hud_chat_y",    "hud_chat",     0, HEA_LB,  340, 170);
+	he_chatrow = he_n - 1;
+	HE_Text("hud_chat_size",     "16 20 24 28", 10);     // UI; 20 at hud_scale 2
+	HE_Hide();
+	// Patch 610: the HUD's run graph. It draws only while a line is ticked, so the
+	// outline here is usually the nominal one.
+	HE_Add("graph",   "Run graph",  "hud_linegraph_x", "hud_linegraph_y", "hud_linegraph", 0, HEA_RT, 150, 80);
+	HE_Text("hud_linegraph_size", "16 20 24 28", 8);     // UI; 16 at hud_scale 2
+	HE_Hide();
 	HE_Add("keys",    "Keys",       "hud_keys_x",    "hud_keys_y",    "hud_keys",     0, HEA_LT,   64,  50);
 	HE_Hide();
 	HE_Add("debug",   "Debug",      "hud_debug_x",   "hud_debug_y",   "hud_debug",    0, HEA_LT,  110, 130);
@@ -365,7 +361,7 @@ void() HE_BuildTable =
 	HE_Add("mapinfo", "Map info",   "hud_mapinfo_x", "hud_mapinfo_y", "hud_mapinfo",  0, HEA_RT,   96,  56);
 	HE_Text("hud_mapinfo_size",  "12 16 20 24",  8);     // UI; 16 today
 	HE_Hide();
-	// Patch 429: its switch is a row of the Display Info pane (Spectate's until 798).
+	// Patch 429. Its switch is console only since P3076 (hud_specby).
 	HE_Add("specby",  "Spectators", "hud_specby_x",  "hud_specby_y",  "hud_specby",   0, HEA_RT,   60,  32);
 	HE_Hide();
 	// Patch 762: the bottom-left strip of menu keys (cl_keycfg.qc); listed until
@@ -423,7 +419,7 @@ void() HE_BuildTable =
 
       "cvar|Label|kind|values|names|tip"
 
-    kind  t   toggle.  values and names unused; the chip lights or does not.
+    kind  t   toggle.  values: what on writes, "" is 1; names unused; the chip lights or does not.
           c   cycle.  values "0 1 2", names "u/s;energy;both" -- the chip prints
               which one it is on, because a slider over three named states is
               worse than a button that says where it is.
@@ -459,40 +455,6 @@ void() HE_BuildTable =
 */
 string(string id, float row) HE_OptDef =
 {
-	if (id == "seq")
-	{
-		/*
-		  The four parts of a row, then the three that decide which rows exist at
-		  all.  Build 65's row is
-		      Air: 345e +100e 1.45s 80%
-		  and every column in it can go, which is what "turn parts off and leave
-		  parts on" means for this element.
-		*/
-		if (row == 0) return "hud_seq_name|Row label|t||"
-		                     "|The Jump: / Bhop: / Air: / Board: / Ramp: word at the start of each row.";
-		if (row == 10) return "hud_seq_hopname|Jump/Bhop|t||"
-		                      "|Name air rows by how you left the ground. Off calls them all Air. Ramp exits stay Air either way.";
-		if (row == 1) return "hud_seq_abs|Energy now|t||"
-		                     "|Where that segment left you. The bottom row matches the e by the crosshair.";
-		if (row == 2) return "hud_seq_delta|Gain/loss|t||"
-		                     "|What that segment was worth on its own: the change across it.";
-		if (row == 3) return "hud_seq_time|Duration|t||"
-		                     "|How long the segment lasted, in seconds.";
-		if (row == 4) return "hud_seq_pct|Air %|t||"
-		                     "|Share of the best that launch could have made: the jump's own energy plus a perfect air strafe, down to the floor. A mid-air booster is not in the divisor, so those rows still pass 100%.";
-		if (row == 5) return "hud_seq_units|Units|c|0 1 2|u/s;energy;both"
-		                     "|Count in speed, in height, or both stacked.";
-		if (row == 6) return "hud_seq_board|Board rows|t||"
-		                     "|The one-tick clip where you touch a ramp, as its own row.";
-		if (row == 7) return "hud_seq_live|Live rows|t||"
-		                     "|Show the segment you are in now, before it is finished.";
-		if (row == 8) return "hud_seq_merge|Merge|c|0 1 2|off;artifacts;always"
-		                     "|Join neighbouring rows of the same kind. artifacts repairs brief lost contact only.";
-		if (row == 9) return "hud_seq_rows|Rows kept|c|5 10 15 24|5;10;15;24"
-		                     "|How many finished segments stay on screen.";
-		return "";
-	}
-
 	if (id == "boarding")
 	{
 		if (row == 0) return "hud_boarding_enter|Enter|t||"
@@ -516,34 +478,8 @@ string(string id, float row) HE_OptDef =
 
 	if (id == "board")
 	{
-		if (row == 0) return "hud_board_seg|Segment line|t||"
-		                     "|What the flight before the touchdown was worth.";
-		if (row == 1) return "hud_board_grade|Grade word|t||"
-		                     "|perfect / good / okay / bad / terrible.";
-		if (row == 2) return "hud_board_kept|Kept %|t||"
-		                     "|How much of your speed survived the plane.";
-		if (row == 3) return "hud_board_cost|Cost line|t||"
-		                     "|What the touchdown itself took off you.";
-		if (row == 4) return "hud_board_ramp|Ramp angle|t||"
-		                     "|How steep the face was, in degrees off flat.";
-		if (row == 5) return "hud_board_words|Wording|c|0 1|short;full"
-		                     "|short drops the label words -- kept, board, deg -- and leaves the numbers.";
-		if (row == 6) return "hud_board_fade|Fade|c|3 6 999|3s;6s;stay"
-		                     "|How long a reading stays up after the ramp. stay never fades.";
-		if (row == 7) return "hud_seq_units|Units|c|0 1 2|u/s;energy;both"
-		                     "|Shared with the segment column, so the two never disagree.";
-		if (row == 8) return "hud_board_sound|Perfect sound|c|0 1 2 3|Off;Dong;Bong;Bell"
-		                     "|Soft feedback for each Perfect ramp board. Pitch rises one semitone per Perfect, up to an octave. Only a non-perfect graded board resets it; bhops do not.";
-		if (row == 9) return "hud_board_volume|Sound volume|c|0 0.15 0.25 0.35 0.5 0.75 1|Mute;15%;25%;35%;50%;75%;100%"
-		                     "|Perfect-board volume, also scaled by master volume. Muting does not reset the streak.";
-		if (row == 10) return "hud_board_rainbow|Perfect rainbow|t||"
-		                     "|Cycle a different rainbow colour on each letter of Perfect. Other grades and the percentage keep their normal colours.";
-		if (row == 11) return "hud_board_bounce|Perfect bounce|t||"
-		                     "|Bounce the letters of Perfect individually. Other grades and the percentage stay still.";
-		if (row == 12) return "hud_ghey|Wrong side GHEY|t||"
-		                     "|Boarding the side of a ramp most players skip says GHEY, higher each time in a row. Needs the map's ramp wear.";
-		if (row == 13) return "hud_crash|Crash screen|c|0 1 2 3|Off;Wasted;You died;Either"
-		                     "|Hitting a ramp or wall hard enough to lose a third of your speed shows WASTED or YOU DIED.";
+		if (row == 0) return "hud_board_volume|Volume|c|0 0.15 0.25 0.35 0.5 0.75 1|Mute;15%;25%;35%;50%;75%;100%"
+		                     "|The sound of a Perfect ramp board, also scaled by master volume. Muting does not reset the streak.";
 		return "";
 	}
 
@@ -583,12 +519,6 @@ string(string id, float row) HE_OptDef =
 		                     "|At each checkpoint and stage: your time, speed and energy over theirs, and the difference.";
 		if (row == 4) return "hud_compare_segs|Segments|t||"
 		                     "|At the end of each Segments row: your energy over theirs at that point, and the difference.";
-		if (row == 5) return "hud_compare_adviser|Surf Adviser|t||"
-		                     "|Compare a recording. Tick more Lines for ranges. Type compare adviser for ride details or compare adviser history for your trends.";
-		if (row == 6) return "hud_compare_gap|Adviser gap preview|t||"
-		                     "|Test three air paths against the map on leaving a ramp. Estimates only. Requires Surf Adviser and a matching next ramp.";
-		if (row == 7) return "hud_compare_report|Adviser table|t||"
-		                     "|Replace the short summary with a breakdown of the last ramp and the reference or range of finishes.";
 		return "";
 	}
 
@@ -611,22 +541,10 @@ string(string id, float row) HE_OptDef =
 		                     "|How long the bar is. 100% is the shipped length; it never runs past the screen.";
 		if (row == 1) return "hud_strafe_height|Height|r|100 25 400 5|%"
 		                     "|How thick the bar is. The text above and below it has its own size.";
-		if (row == 2) return "hud_strafe_strict|Strict ramp|t||"
-		                     "|On a ramp with no usable plane, show nothing rather than a flat-air target.";
-		if (row == 3) return "hud_strafe_orient|Orient plane|t||"
-		                     "|Work out which way the ramp faces before grading. Off uses the raw plane.";
-		if (row == 4) return "hud_strafe_sens|Sensitivity|c|0.5 1 2 3 4|0.5x;1x;2x;3x;4x"
+		if (row == 2) return "hud_strafe_sens|Sensitivity|c|0.5 1 2 3 4|0.5x;1x;2x;3x;4x"
 		                     "|How far the bar moves per unit of error. Lower shows a wider range; 4x is the old bar.";
-		if (row == 5) return "hud_strafe_curve|Curve|c|0.5 1|sqrt;linear"
+		if (row == 3) return "hud_strafe_curve|Curve|c|0.5 1|sqrt;linear"
 		                     "|Shape of the fill. sqrt magnifies small errors near the centre.";
-		if (row == 6) return "hud_strafe_groundhold|Hop hold|c|0 0.12 0.25|off;0.12s;0.25s"
-		                     "|Ignore ground contact shorter than this, so a bhop landing does not flicker the bar.";
-		if (row == 7) return "hud_strafe_rates|Rate digits|t||"
-		                     "|The two numbers above the bar: what you are turning at, and what you should be.";
-		if (row == 8) return "hud_strafe_why|Reason text|t||"
-		                     "|The sentence that appears when there is no target -- ramp: no plane held, and so on.";
-		if (row == 9) return "hud_strafe_best|Best line|c|0 1 2|off;short;full"
-		                     "|The line under the bar. short says u/s/tick instead of u/s per tick at best.";
 		return "";
 	}
 
@@ -643,65 +561,24 @@ string(string id, float row) HE_OptDef =
 		return "";
 	}
 
-	if (id == "timer")
-	{
-		// One element, two text sizes: he_cvsize holds the clock's, this row the
-		// lines under it (Patch 630: as boxes, like hud_energy_size).
-		if (row == 0) return "hud_timer_sub_size|Subtext|s|12 16 20 24|"
-		                     "|Size of the status and pb lines under the clock, in pixels. Click the lit one to go back to auto.";
-		// BUILD 86: the pace colour.  A row here and not only a cvar, because
-		// HE_ResetAll walks these rows -- a switch left out of the list is one the
-		// reset button cannot recover.
-		if (row == 1) return "hud_timer_pace|PB pace colour|t||"
-		                     "|Colour the running clock green while you are ahead of your own PB at the last checkpoint or stage, red once you are behind. Needs a PB on the leg; public lobbies do not keep one.";
-		return "";
-	}
-
-	/*
-	  Patch 798: the switches of elements with no list row, then the four chips that
-	  were the panel's fixed block, in their old cycle order.  A value typed at the
-	  console steps to the first one: 1, plain, tick, 1.  The calm-numbers essay is
-	  above HUD_UpdateLatch in cl_hud.qc.
-	*/
+	// P3076 (Lex): three, then a switch for each thing that is on screen without a row of its own.
 	if (id == "display")
 	{
 		if (row == 0) return "hud_mapinfo|Map info|t||"
 		                     "|The block in the top right: the map's name, its tier and the stage you are on.";
-		if (row == 1) return "hud_mapinfo_timeleft|Map time left|t||"
-		                     "|On a server with a time limit: the time left on this map, then the next map.";
-		if (row == 2) return "hud_keyhint|Key hints|t||"
+		if (row == 1) return "hud_keyhint|Key hints|t||"
 		                     "|The strip of menu keys along the bottom left. Drag its outline to move it.";
-		if (row == 3) return "hud_specby|Who's watching|t||"
-		                     "|List the players spectating you, under the map info.";
 		// 0 is off; the engine's own, -1, prints as the number and steps to 1.
-		if (row == 4) return "hud_crosshair|Crosshair|c|1 2 3 4 5 0|1;2;3;4;5;off"
+		if (row == 2) return "hud_crosshair|Crosshair|c|1 2 3 4 5 0|1;2;3;4;5;off"
 		                     "|Cycle the five crosshairs and off.";
-		if (row == 5) return "hud_font_outline|Text|c|0 1 2|plain;outline;shadow"
-		                     "|Dark outline around the text drawn in the Google face, and a grey drop shadow behind it -- the timer and the speed take the shadow too. plain is the old look; outline skips the second pass.";
-		if (row == 6) return "hud_update|Number rate|c|-1 10 20 30 0|tick;10Hz;20Hz;30Hz;frame"
-		                     "|How often the speed, energy and turn-rate numbers re-read. Not the timer.";
-		if (row == 7) return "hud_round|Number step|c|1 2 5 0|1;2;5;off"
-		                     "|Round those same numbers to the nearest 1, 2 or 5 u/s. 1 changes nothing.";
-		// Patch 871: cl_hudcache.qc. Engines without FTESURF_2D_COVERAGE draw every frame whatever it says.
-		if (row == 8) return "hud_fps|Panel redraw|c|0 240 144 120 60 -1|frame;240/s;144/s;120/s;60/s;tick"
-		                     "|How often the strafe trainer, net and boarding panels and the key hints are redrawn; between, the last picture is pasted. Cheaper at high fps. frame is every frame; a game older than this update always is.";
-		// Patch 870.
-		if (row == 9) return "hud_mapmsg|Map messages|t||"
-		                     "|Text the map puts on screen (stage names, hints, credits).";
-		if (row == 10) return "hud_mapfx|Map screen effects|t||"
-		                     "|The map's screen fades and camera shakes.";
-		if (row == 11) return "r_winter_props|Holiday decorations|t||"
-		                     "|Snowmen, trees and gifts beside the start and stage zones while Christmas is on. No collision or gameplay changes.";
-		if (row == 12) return "r_snow|Falling snow|t|||Generate snow around the camera on any map during Christmas. Snow everywhere also lets flakes fall indoors.";
-		if (row == 13) return "r_christmas|Christmas|c|2 1 0|auto;on;off|Snow on the floors and in the air, decorations and deep snow at the starts, a slight fog, a snowy colour grade and festive sounds. Auto is on from 1 Dec to 8 Jan.";
-		if (row == 14) return "r_rampwear|Ramp marks|t|||Cosmetic scratches on baked ramps. On by default; dirt has its own strength below.";
-		if (row == 15) return "r_rampwear_dirt|Ramp dirt|c|0 0.5 1|off;half;full|Dirt strength when Ramp marks is on. Off by default; surfaces stay close using raster depth bias.";
-		// P2287.
-		if (row == 16) return "r_xmas_floor|Snowy floors|t|||Snow on every walkable floor while Christmas is on, with snow footsteps. Ramps and walls stay clear.";
-		if (row == 17) return "r_xmas_sounds|Christmas sounds|c|0 0.3 0.6 1|off;quiet;normal;loud|Sleigh bells now and then and a distant ho ho ho, never during a timed run.";
-		// P2321.
-		if (row == 18) return "r_xmas_snowpatch|Deep snow at starts|t|||Deep snow and tracks on start floors. Enable before loading the map, or disable anytime. OpenGL or supported Vulkan Source maps.";
-		if (row == 19) return "r_snow_indoor|Snow everywhere|t|||Snowflakes fall everywhere, under roofs and indoors too. Off: only where the sky is open above you.";
+		if (row == 3) return "hud_timer|Timer|t||"
+		                     "|The run clock, and the status line under it.";
+		if (row == 4) return "hud_chat|Chat|t||"
+		                     "|The chat box.";
+		if (row == 5) return "hud_linegraph|Run graph|t||"
+		                     "|Speed and energy over time, for the runs ticked on the leaderboard. On screen only while one is.";
+		if (row == 6) return "hud_compare_adviser|Surf Adviser|t||"
+		                     "|One tip after a ramp that a good run rode too. Shows in the Comparison panel, so that has to be on.";
 		return "";
 	}
 
@@ -719,111 +596,15 @@ string(string id, float row) HE_OptDef =
 		return "";
 	}
 
-	// Patch 824: the chat box.  Width and rows also set where the shut lines wrap
-	// and how many fit.
-	if (id == "chat")
-	{
-		if (row == 0) return "hud_chat_w|Width|c|0.25 0.3 0.35 0.4 0.45 0.5|25%;30%;35%;40%;45%;50%"
-		                     "|How wide the box is, as a share of the screen. Longer lines wrap.";
-		if (row == 1) return "hud_chat_rows|Height|c|4 6 8 10 12 16|4 rows;6 rows;8 rows;10 rows;12 rows;16 rows"
-		                     "|How many rows of chat the box holds. Open, older chat scrolls with the wheel.";
-		if (row == 2) return "hud_chat_full|Open height|c|0 1|fit the chat;full"
-		                     "|Open, the box is as tall as the chat in it, or always the full height above.";
-		if (row == 3) return "hud_chat_lines|Shut, show|c|2 4 6 8 10|2 messages;4 messages;6 messages;8 messages;10 messages"
-		                     "|How many recent messages stay on screen while the chat is shut.";
-		if (row == 4) return "hud_chat_time|Stays for|c|10 20 30 60 120|10 s;20 s;30 s;1 min;2 min"
-		                     "|How long a message stays while the chat is shut. It fades over its last 5 s.";
-		if (row == 5) return "hud_chat_bg|Box|c|0.5 0.7 0.88 1|50%;70%;88%;solid"
-		                     "|How see-through the open box is.";
-		return "";
-	}
-
-	// Keep this pane short. Advanced settings retain their existing cvars;
-	// `lines help` lists them without filling the editor with 29 rows.
+	// P3076 (Lex): for every run's line at once. HE_Also writes the settings that go with these.
 	if (id == "lines")
 	{
-		if (row == 0) return "hud_trail|Player line|t|||Your own run. Off only hides it: it is still recorded, so rewind and saves work either way.";
-		if (row == 1) return "hud_watch_path|Demo line|t|||The demo currently open in the replay viewer.";
-		if (row == 2) return "hud_lines_board|Board lines|t|||Show selected leaderboard lines without forgetting the selection.";
-		if (row == 3) return "hud_lines_order|Board lines show|c|0 4 8 16|all near;next 4 s;next 8 s;next 16 s|Only the stretch of each ticked run that comes next from where you are, so a later part of the route does not show through a wall.";
-		// Patch 745: the replay's own two, each able to follow the setting above it.
-		if (row == 4) return "hud_lines_demo|Demo line shows|c|-1 0 4 8 16|as board lines;whole;next 4 s;next 8 s;next 16 s|While you watch a replay: the stretch of its line ahead of the playhead (and a quarter of that behind), faded at both ends, or all of it.";
-		// Patch 778: the line half; Patch 820's "successful only" chip on the replay bar sets both.
-		if (row == 5) return "hud_watch_path_fails|Demo attempts|c|1 0|all;successful only|While you watch a replay: leave the stage attempts that failed (back in the stage's box, or !r) off its line. The replay bar's successful only chip also skips them in playback.";
-		// Patch 632: one colouring for your own line and one for the others; 5 is
-		// each group's plain colour and the default.
-		if (row == 6) return "hud_lines_color_own|Your line|c|5 0 1 2 3 4|blue;speed;gain;contact;energy;air control|The line of the run you are making: plain blue, or coloured by one of five readings of the run.";
-		if (row == 7) return "hud_lines_color_others|Other lines|c|5 0 1 2 3 4|by time;speed;gain;contact;energy;air control|The open demo and the ticked board lines. by time: the fastest green, the slowest red.";
-		if (row == 8) return "hud_watch_path_px|Thickness|c|1 2 3 4 6|1 px;2 px;3 px;4 px;6 px|Default width. Player and board width overrides remain console settings.";
-		if (row == 9) return "hud_watch_path_far|Visible for|c|0 3000 6000 12000|forever;3000;6000;12000|Units of distance. Fades over the last third.";
-		if (row == 10) return "hud_lines_demo_far|Demo visible for|c|-1 0 3000 6000 12000|as Visible for;forever;3000;6000;12000|While you watch a replay: how far from the camera its line shows, in units. Fades over the last third.";
-		if (row == 11) return "hud_lines_reveal|Chunk fade|c|0 0.09 0.18 0.36|instant;fast;smooth;slow|Continuous sample-age fade, without chunk steps. Seconds; never changes the run clock.";
-		// Patch 632: the nearby-player fade (cl_playerfade, _near, _far) left this
-		// pane for the console; HE_ResetAll still resets the three.
-		return "";
-	}
-
-	// Patch 661: what is written on the lines, in a pane of its own.  The Labels
-	// row came from "Run lines" and Names on lines from "Run graph".
-	if (id == "labels")
-	{
-		if (row == 0) return "hud_linegraph_labels|Names on lines|t||"
-		                     "|Each run's number and name beside its line, in the line's colour.";
-		// Patch 632: 3 is the tops and bottoms alone; listed third, so the chip
-		// goes off, contacts, peaks, both.
-		if (row == 1) return "hud_lines_nums|Numbers at|c|0 1 3 2|off;contacts;peaks;both|Numbers at surface contacts, at the top of each arc and the bottom of each ride, or at both.";
-		if (row == 2) return "hud_lines_speed|Speed|t|||Horizontal speed at the mark.";
-		if (row == 3) return "hud_lines_energy|Energy|t|||Height plus the height the speed is worth: what the speedometer's energy line would have read there.";
-		if (row == 4) return "hud_lines_delta|Energy change|t|||What the energy gained or lost since the mark before.";
-		if (row == 5) return "hud_lines_vz|Vertical speed|t|||Up or down speed at the mark.";
-		if (row == 6) return "hud_lines_time|Time|t|||The run's clock at the mark.";
-		if (row == 7) return "hud_lines_units|Energy as|c|1 0|energy;speed|Energy as the speedometer's energy line prints it, or as the speed it is worth in u/s.";
-		if (row == 8) return "hud_lines_ref|Energy from|c|0 1|your zero;the run's start|your zero: the zero your speedometer's energy line is using, so the two can be compared. the run's start: where that run began, the same whoever looks.";
-		if (row == 9) return "hud_lines_names|Say what each is|t|||E, dE, vz and the units beside the numbers. Off: the bare numbers.";
-		if (row == 10) return "hud_lines_label_far|Numbers within|c|1500 3000 6000 0|1500;3000;6000;the line's|How near a mark has to be for its numbers to show, in units. They fade in over the last third.";
-		if (row == 11) return "hud_lines_declutter|When crowded|c|0 2|nearest first;stack them|nearest first: a label stays at its own mark and fades in when it has room. stack them: labels move above and below each other.";
-		if (row == 12) return "hud_lines_marked|Marks on|c|1 4 8 64|1 line;4;8;every line|How many of the ticked board lines carry marks and numbers, counted from the first one drawn.";
-		return "";
-	}
-
-	if (id == "saves")
-	{
-		if (row == 0) return "cl_sl_leadin|Lead-in|n|1000 0 2000|ms"
-		                     "|Click and type 0..2000 milliseconds, then Enter. A saved path travels into the save while you hold the load key; letting go starts you at once from the save. Starts on the press, at any ping. 0 (the default) turns the run-up off.";
-		return "";
-	}
-	if (id == "ghost")
-	{
-		if (row == 0) return "hud_ghost|Show|c|0 1 2 3|off;body;line highlight;both"
-		                     "|A body running the run beside you, or a bright stretch on its line where it is now, or both.";
-		if (row == 1) return "hud_ghost_sync|Starts with|c|0 1|your run;each stage"
-		                     "|your run: from the moment you leave the start, on your run's clock. each stage: put back level with you every time you leave a stage's start.";
-		if (row == 2) return "hud_ghost_pb|Your PB|t||"
-		                     "|Your own best recording of the run or stage you are on, from this PC's saved runs.";
-		if (row == 3) return "hud_ghost_lines|Ticked runs|c|0 1 4 8|none;first;first 4;first 8"
-		                     "|Also a ghost for the runs ticked in the leaderboard's LINE column, yours or anyone's.";
-		if (row == 4) return "hud_ghost_offset|Time offset|c|-2 -1 -0.5 0 0.5 1 2|-2 s;-1 s;-0.5 s;none;+0.5 s;+1 s;+2 s"
-		                     "|Plus runs the ghost that far ahead of your clock, minus that far behind. The row below takes any value in ms.";
-		// Patch 901: the same setting typed, in milliseconds.
-		if (row == 5) return "hud_ghost_offset|Offset in ms|n|1000 -60000 60000|ms"
-		                     "|Click and type the offset in milliseconds, then Enter: 250 runs the ghost a quarter second ahead, -250 behind.";
-		if (row == 6) return "hud_ghost_alpha|Opacity|c|0.25 0.4 0.55 0.75 1|25%;40%;55%;75%;100%"
-		                     "|How solid the ghost's body is.";
-		if (row == 7) return "hud_ghost_dither|Opacity by|c|1 0|dither;blend"
-		                     "|dither: a fixed pattern of solid pixels, sorted with the world. blend: smooth see-through, can sort wrongly behind glass.";
-		if (row == 8) return "hud_ghost_near|Fade near you|c|0 64 96 160 256|off;64;96;160;256"
-		                     "|Within this many units of your eye the body fades out, so a ghost level with you does not block the view.";
-		if (row == 9) return "hud_ghost_names|Name tag|t||"
-		                     "|Whose run each ghost is, over its head as a player's name is.";
-		return "";
-	}
-
-	if (id == "graph")
-	{
-		if (row == 0) return "hud_linegraph_plots|Shows|c|1 2 3|speed;energy;both"
-		                     "|Speed against time, energy against time, or one above the other.";
-		if (row == 1) return "hud_linegraph_live|Your run|t||"
-		                     "|Your own run as you make it, in white, against the ticked runs.";
+		if (row == 0) return "hud_lines_order|Show|c|4 8 16 0|next 4 s;next 8 s;next 16 s;all"
+		                     "|How much of each run's line you see: the part that comes next from where you are, or all of it.";
+		if (row == 1) return "hud_linegraph_labels|Run labels|t||"
+		                     "|Names and numbers written on the lines.";
+		if (row == 2) return "hud_ghost|Ghost|t|3|"
+		                     "|Your best run, or a ticked one, racing you from the moment you leave the start.";
 		return "";
 	}
 
@@ -868,12 +649,11 @@ string(string id, float row) HE_OptDef =
   is a sentence.  Same if-chain-of-literals idiom and the same reason: an array
   of sixteen strings costs about eight times what the strings do.
 
-  The seven listed elements answer; the hidden ones do not need to, because the
+  The listed elements answer; the hidden ones do not need to, because the
   only way to see their name chip is to unhide them.
 */
 string(string id) HE_Tip =
 {
-	if (id == "timer")    return "The run clock, and the status line under it.";
 	if (id == "splits")   return "Checkpoint comparisons and stage-finish time/rank below them.";
 	if (id == "seq")      return "One row per segment of flight: what each was worth.";
 	if (id == "strafe")   return "How close your turn rate is to the ideal one, right now.";
@@ -882,17 +662,67 @@ string(string id) HE_Tip =
 	if (id == "boarding") return "What you entered and left the last ramp with.";
 	if (id == "speed")    return "Horizontal speed, and the energy line under it.";
 	if (id == "banner")   return "Across the screen when you finish the map, a bonus or a stage.";
-	if (id == "lines")    return "The path a recording took, drawn through walls, with what happened along it.";
-	if (id == "labels")   return "What is written on the run lines: each run's name, and the numbers at its marks.";
-	if (id == "saves")    return "How a load from your saves (the load key) holds you before you move.";
-	if (id == "ghost")    return "A ghost of your PB, or of a ticked run, racing you from the moment you leave the start.";
+	if (id == "lines")    return "The line of every run on screen: the demo you watch, and the runs ticked on the leaderboard.";
 	if (id == "breakdown") return "After a fail, press the key to see the try part by part: a camera on the ramp, your line next to good runs, and what to fix first. Tick Line on a few good runs.";
 	if (id == "compare")  return "Two comparisons to the same displayed reference: same elapsed time, and closest route point. Green is better; less time is ahead.";
-	if (id == "graph")    return "Speed over time for the runs whose LINE box is ticked on the leaderboard. On screen only while one is.";
 	if (id == "mouse")    return "Your keys and your mouse as turn. Replays and spectate show the player's.";
-	if (id == "chat")     return "The chat box: its size and how long chat stays. Open chat (your chat key) to select and copy.";
-	if (id == "display")  return "Map info, key hints and who's watching on or off; the crosshair, the text and the numbers.";
+	if (id == "display")  return "The map info, the key hints and the crosshair, and what is on screen without a row of its own.";
 	return "";
+};
+
+/*
+  P3076 (Lex: "it's too complicated"): the settings whose rows are gone, by element; "" has no element.  Each keeps
+  what the player set and works from the console.  A right click on the element, and `reset all`, put it back, so
+  nobody is left with a look no row can undo.
+*/
+string(string id) HE_Retired =
+{
+	if (id == "seq")     return "hud_seq_name hud_seq_hopname hud_seq_abs hud_seq_delta hud_seq_time hud_seq_pct "
+	                            "hud_seq_units hud_seq_board hud_seq_live hud_seq_merge hud_seq_rows";
+	if (id == "board")   return "hud_board_seg hud_board_grade hud_board_kept hud_board_cost hud_board_ramp "
+	                            "hud_board_words hud_board_fade hud_board_sound hud_board_rainbow hud_board_bounce "
+	                            "hud_ghey hud_crash";
+	if (id == "compare") return "hud_compare_gap hud_compare_report";
+	if (id == "strafe")  return "hud_strafe_strict hud_strafe_orient hud_strafe_groundhold hud_strafe_rates "
+	                            "hud_strafe_why hud_strafe_best";
+	if (id == "timer")   return "hud_timer_sub_size hud_timer_pace";
+	if (id == "chat")    return "hud_chat_w hud_chat_rows hud_chat_full hud_chat_lines hud_chat_time hud_chat_bg";
+	if (id == "graph")   return "hud_linegraph_plots hud_linegraph_live";
+	if (id == "lines")   return "hud_trail hud_lines_board hud_lines_demo hud_watch_path_fails hud_lines_color_own "
+	                            "hud_lines_color_others hud_watch_path_px hud_watch_path_far hud_lines_demo_far "
+	                            "hud_lines_reveal hud_lines_nums hud_lines_speed hud_lines_energy hud_lines_delta "
+	                            "hud_lines_vz hud_lines_time hud_lines_units hud_lines_ref hud_lines_names "
+	                            "hud_lines_label_far hud_lines_declutter hud_lines_marked hud_ghost_sync hud_ghost_pb "
+	                            "hud_ghost_lines hud_ghost_offset hud_ghost_alpha hud_ghost_dither hud_ghost_near "
+	                            "hud_ghost_names";
+	if (id == "")        return "cl_sl_leadin hud_mapinfo_timeleft hud_font_outline hud_update hud_round hud_fps "
+	                            "hud_mapmsg hud_mapfx r_winter_props r_snow r_christmas r_rampwear r_rampwear_dirt "
+	                            "r_xmas_floor r_xmas_sounds r_xmas_snowpatch r_snow_indoor";
+	return "";
+};
+
+// What a row shows: its setting, but for two whose look takes a second one.
+float(string cv) HE_Val =
+{
+	if (cv == "hud_linegraph_labels")       // the names, or the numbers
+		return (cvar(cv) > 0) || (cvar("hud_lines_nums") > 0);
+	if (cv == "hud_board_volume")
+	if (cvar("hud_board_sound") <= 0)       // no sound picked: silent at any volume
+		return 0;
+	return cvar(cv);
+};
+
+// A row's click wrote v into cv: the settings that go with it.
+void(string cv, float v) HE_Also =
+{
+	if (cv == "hud_lines_order")            // the watched demo's line follows
+		localcmd("seta hud_lines_demo -1\n");
+	if (cv == "hud_linegraph_labels")
+		localcmd(v ? "seta hud_lines_nums 2\n" : "seta hud_lines_nums 0\n");
+	if (cv == "hud_board_volume" && v > 0 && cvar("hud_board_sound") <= 0)
+		localcmd("seta hud_board_sound 1\n");
+	if (cv == "hud_ghost" && v && !cvar("hud_ghost_pb") && !cvar("hud_ghost_lines"))
+		localcmd("seta hud_ghost_pb 1\nseta hud_ghost_lines 1\n");   // on, with no run to show
 };
 
 float(string id) HE_OptCount =
@@ -1013,6 +843,34 @@ vector(float r, vector a, vector sz) HE_BoxOf =
 	if (he_an[r] == HEA_LC || he_an[r] == HEA_RC) p_y = a_y - sz_y * 0.5;
 	if (he_an[r] == HEA_LB) p_y = a_y - sz_y;
 	return p;
+};
+
+// Whether a row's square is lit.  Input display is the keys and the mouse together (Patch 798), Demo lines every run's
+// line (P3076).
+float(float r) HE_IsOn =
+{
+	if (he_id[r] == "mouse")
+		return cvar("hud_mouse") || cvar("hud_keys");
+	if (he_id[r] == "lines")
+		return cvar("hud_trail") || cvar("hud_watch_path") || cvar("hud_lines_board");
+	return cvar(he_cvon[r]) != 0;
+};
+
+float he_nolabels;              // the labels were off when the lines went off: back on without them
+void(float r, float on) HE_SetOn =
+{
+	localcmd(sprintf("seta %s %g\n", he_cvon[r], on));
+	if (he_id[r] == "mouse")
+		localcmd(sprintf("seta hud_keys %g\n", on));
+	if (he_id[r] == "lines")
+	{
+		// Labels draw without their line too, so they go with it.  On brings back what ships: your own line is off.
+		if (!on)
+			he_nolabels = !HE_Val("hud_linegraph_labels");
+		localcmd(sprintf("seta hud_trail 0\nseta hud_lines_board %g\nseta hud_linegraph_labels %g\nseta hud_lines_nums %g\n",
+		                 on, on && !he_nolabels, (on && !he_nolabels) ? 2 : 0));
+	}
+	ui_he_dirty = TRUE;
 };
 
 /*
@@ -1183,6 +1041,7 @@ void() HUD_EditOpen =
 
 	print("^5hud_edit^7: drag a panel to move it.  SHIFT suspends snapping.\n");
 	print("           click a name for its settings, the box on the right to show/hide.\n");
+	print("           right-click a panel or its name to put it back how it shipped.\n");
 	print("           ESC, `done` or `hud_edit` to finish.\n");
 };
 
@@ -1522,9 +1381,9 @@ void(vector scr) HUD_EditDraw =
 	local float  j, n, nopt, selrow, on, cur, ox, ow, bx, panh;
 	local string def, ocv, olab, okind, oval, onam, otip;
 
-	// Build 66: the list row's three boxes.  sqw is square by construction -- it is
-	// the row's own inner height -- and namew is what is left after the other two.
-	local float  sqw, rstw, namew, nlist;
+	// Build 66: the list row's boxes.  sqw is square by construction -- it is
+	// the row's own inner height -- and namew is what is left.
+	local float  sqw, namew, nlist;
 
 	if (!ui_he_open)
 		return;
@@ -1590,7 +1449,16 @@ void(vector scr) HUD_EditDraw =
 		if (he_cvx[i] == "")
 			continue;
 
+		// P3076 (Lex): no outline for what is switched off, nor for a menu that is not open.
 		r = HE_Rect(he_id[i]);
+		if (he_cvon[i] != "")
+		{
+			if (!cvar(he_cvon[i]))
+				continue;
+		}
+		else if (r < 0)
+			continue;
+
 		if (r >= 0)
 		{
 			p  = hude_pos[r];
@@ -1600,7 +1468,7 @@ void(vector scr) HUD_EditDraw =
 		else
 		{
 			// Drew nothing this frame: a nominal box at the cvars' own position,
-			// so a switched-off or faded-out panel is still something you can grab.
+			// so a faded-out panel is still something you can grab.
 			a  = HE_AnchorOf(i, scr);
 			sz = [he_nw[i] * sc, he_nh[i] * sc, 0];
 			if (he_id[i] == "keys" || he_id[i] == "mouse")
@@ -1933,29 +1801,12 @@ void(vector scr) HUD_EditDraw =
 		selrow = (ui_he_sel == i);
 
 		/*
-		  BUILD 66 -- THREE CONTROLS, AND THE TOGGLE IS A SQUARE.
-
-		      [ Segments            ][ ][reset]
-
-		  The toggle used to print a lowercase `x` when the element was on.  Two
-		  things were wrong with that: `x` is the glyph every UI in the world uses
-		  for CLOSE, so the state it marked read as the opposite of what it meant;
-		  and HE_Chip left-aligns its label at +4*sc, which in a box that narrow
-		  put it visibly off centre.  The fill already says on or off -- it is the
-		  same lit/unlit that every other chip in this panel uses -- so the glyph
-		  was never carrying the signal anyway.
-
-		  SQUARE means width equal to height, derived rather than a fraction of w:
-		  at 0.15w it was a rectangle that got wider as the panel did.
-
-		  `reset` returns to the row, where build 64 had it.  Build 65 moved it
-		  into the pane to stop it competing with the name for width -- true, but
-		  it also meant the fix for "I dragged this somewhere silly" was three
-		  clicks deep, and that is the one thing you reach for in a hurry.
+		  BUILD 66 -- THE TOGGLE IS A SQUARE, width equal to height; its fill says on or off.
+		  P3076 (Lex): the row's `reset` chip is a right click now, here or on the element itself (HE_RightClick), and
+		  a row with no switch is all name.
 		*/
 		sqw   = rowh - 2 * psc;
-		rstw  = 28 * psc;                   // "reset" at 8*psc, plus HE_Chip's 4 pad
-		namew = w - sqw - rstw - 4 * psc;
+		namew = (he_cvon[i] != "") ? w - sqw - 2 * psc : w;
 
 		if (HE_Chip(strcat("he_sel_", he_id[i]), [x, y, 0],
 		            [namew, rowh - 2 * psc, 0],
@@ -1968,50 +1819,14 @@ void(vector scr) HUD_EditDraw =
 			he_keepy  = top + y - he_scroll_y;
 		}
 
-		/*
-		  An element with no hud_<id> cvar draws the box dim and unclickable --
-		  HE_Chip would happily register a hit rect for it, and a control that
-		  responds and changes nothing is worse than one that visibly cannot.
-		*/
 		if (he_cvon[i] != "")
 		{
-			on = cvar(he_cvon[i]);
-			// Patch 798: Input display's square is the keys and the mouse together.
-			if (he_id[i] == "mouse")
-				on = (on || cvar("hud_keys"));
+			on = HE_IsOn(i);
 			if (HE_Chip(strcat("he_on_", he_id[i]),
 			            [x + namew + 2 * psc, y, 0], [sqw, sqw, 0],
 			            "", on, psc, "Show or hide this element."))
-			{
-				localcmd(sprintf("seta %s %g\n", he_cvon[i], on ? 0 : 1));
-				if (he_id[i] == "mouse")
-					localcmd(sprintf("seta hud_keys %g\n", on ? 0 : 1));
-			}
+				HE_SetOn(i, !on);
 		}
-		else
-		{
-			sui_border_box([x + namew + 2 * psc, y, 0], [sqw, sqw, 0],
-			               1, HEC_GHOST, 0.3, 0);
-		}
-
-		/*
-		  An element with no position cvars has nothing to reset, so it gets a dim
-		  box rather than a chip that does nothing.  Nothing in the list reaches
-		  that branch today -- the crosshair was the only such row and it is
-		  hidden -- but the table still allows one.
-		*/
-		if (he_cvx[i] != "")
-		{
-			if (HE_Chip(strcat("he_rst_", he_id[i]),
-			            [x + namew + sqw + 4 * psc, y, 0],
-			            [rstw, rowh - 2 * psc, 0],
-			            "reset", FALSE, psc,
-			            "Put this element back where it shipped."))
-				HE_Default(i);
-		}
-		else
-			sui_border_box([x + namew + sqw + 4 * psc, y, 0],
-			               [rstw, rowh - 2 * psc, 0], 1, HEC_GHOST, 0.3, 0);
 
 		y = y + rowh;
 
@@ -2182,12 +1997,14 @@ void(vector scr) HUD_EditDraw =
 
 			if (okind == "t")
 			{
-				on = cvar(ocv);
+				on = HE_Val(ocv);
 				if (HE_Chip(strcat("he_o_", ocv), [ox + ow * 0.62, y + 1 * psc, 0],
 				            [ow * 0.38, rowh - 4 * psc, 0],
 				            on ? "on" : "off", on, psc, otip))
 				{
-					localcmd(sprintf("seta %s %g\n", ocv, on ? 0 : 1));
+					cur = on ? 0 : ((oval != "") ? stof(oval) : 1);
+					localcmd(sprintf("seta %s %g\n", ocv, cur));
+					HE_Also(ocv, cur);
 					ui_he_dirty = TRUE;
 				}
 			}
@@ -2204,7 +2021,7 @@ void(vector scr) HUD_EditDraw =
 				  for being unfamiliar is how a deliberate value disappears.  The
 				  next click moves to the first offered one.
 				*/
-				cur = cvar(ocv);
+				cur = HE_Val(ocv);
 				k   = HE_OptIndex(oval, cur);
 
 				if (k < 0) s = ftos(cur);
@@ -2221,7 +2038,9 @@ void(vector scr) HUD_EditDraw =
 					if (n > 0)
 					{
 						k = (k < 0) ? 0 : ((k + 1) % n);
+						cur = stof(argv(k));
 						localcmd(sprintf("seta %s %s\n", ocv, argv(k)));
+						HE_Also(ocv, cur);
 						ui_he_dirty = TRUE;
 					}
 				}
@@ -2230,8 +2049,7 @@ void(vector scr) HUD_EditDraw =
 		}
 
 		/*
-		  Build 66: the pane ENDS here.  `reset pos` was its last row and is now a
-		  chip on the list row itself -- see the three-control note above.
+		  Build 66: the pane ENDS here.
 		*/
 	}
 	sui_scroll_view_end();
@@ -2284,7 +2102,7 @@ void(vector scr) HUD_EditDraw =
 	               "done", TRUE, psc, "");
 	y = y + rowh + 3 * psc;
 
-	sui_native_text([x, y, 0], "drag to move   SHIFT: no snap", 7 * psc, HEC_DIM, 0.8);
+	sui_native_text([x, y, 0], "drag: move   right click: reset   SHIFT: no snap", 7 * psc, HEC_DIM, 0.8);
 
 	// Patch 901: a field whose pane closed is dropped, not left taking keys.
 	if (he_fcv != "" && !he_fseen)
@@ -2397,6 +2215,24 @@ void(float r) HE_Default =
   registercvar-beside-the-read rule exists for -- and writing it back would turn
   a cvar that merely has a wrong default into one with no value at all.
 */
+// Only the game code registers these, and a config that saved one before that is its own "default": written out here.
+string(string cv) HE_Literal =
+{
+	local string t, v;
+	local float o;
+	t = " hud_seq_rows=10 hud_ghey=1 hud_crash=3 hud_strafe_width=1 hud_strafe_height=1 hud_strafe_strict=1"
+	    " hud_strafe_orient=1 hud_fps=-1 r_winter_props=1 r_snow=1 r_xmas_floor=1 r_xmas_sounds=0.6 r_xmas_snowpatch=0"
+	    " r_snow_indoor=0 cl_sl_leadin=0 hud_lines_order=4 hud_linegraph_labels=1 hud_lines_marked=64"
+	    " hud_linegraph_plots=3 hud_linegraph_live=1 hud_trainer_size=0 hud_linegraph_size=0 hud_compare_size=0"
+	    " hud_compare_graph=1 hud_compare_sync=1 hud_compare_point=1 hud_chat=1 hud_chat_size=20 hud_chat_w=0.3"
+	    " hud_chat_rows=12 hud_chat_full=1 hud_chat_lines=6 hud_chat_time=30 hud_chat_bg=0.5 ";
+	o = strstrofs(t, strcat(" ", cv, "="), 0);
+	if (o < 0)
+		return "";
+	v = substring(t, o + strlen(cv) + 2, -1);
+	return substring(v, 0, strstrofs(v, " ", 0));
+};
+
 void(string cv) HE_ResetCvar =
 {
 	local string d;
@@ -2404,11 +2240,82 @@ void(string cv) HE_ResetCvar =
 	if (cv == "")
 		return;
 
-	d = cvar_defstring(cv);
+	d = HE_Literal(cv);
+	if (d == "")
+		d = cvar_defstring(cv);
 	if (d == "")
 		return;
 
 	localcmd(sprintf("seta %s %s\n", cv, d));
+};
+
+void(string list) HE_ResetList =
+{
+	local float i, n;
+	n = tokenize(list);
+	for (i = 0; i < n; i = i + 1)
+	{
+		tokenize(list);
+		HE_ResetCvar(argv(i));
+	}
+};
+
+// Shows or hides something, so putting an element back leaves it alone.
+float(string cv) HE_IsSwitch =
+{
+	local float i;
+	if (cv == "hud_trail" || cv == "hud_lines_board" || cv == "hud_compare_adviser")
+		return TRUE;
+	for (i = 0; i < he_n; i = i + 1)
+		if (he_cvon[i] == cv)
+			return TRUE;
+	return FALSE;
+};
+
+// P3076 (Lex): one element back to how it shipped: its place, its size and its settings, those without a row too. Shown
+// stays shown.
+void(float r) HE_ResetElement =
+{
+	local float i, n;
+	local string cv, list;
+
+	HE_Default(r);
+	HE_ResetCvar(he_cvsize[r]);
+	n = HE_OptCount(he_id[r]);
+	for (i = 0; i < n; i = i + 1)
+	{
+		cv = Gfx_Field(HE_OptDef(he_id[r], i), 0, "|");
+		if (!HE_IsSwitch(cv))
+			HE_ResetCvar(cv);
+	}
+	list = HE_Retired(he_id[r]);
+	n = tokenize(list);
+	for (i = 0; i < n; i = i + 1)
+	{
+		tokenize(list);
+		cv = argv(i);
+		if (!HE_IsSwitch(cv))
+			HE_ResetCvar(cv);
+	}
+	ui_he_dirty = TRUE;
+	print(sprintf("^5hud_edit^7: %s is back to how it shipped\n", he_label[r]));
+};
+
+// What is under the pointer, an element or its row in the list.
+void() HE_RightClick =
+{
+	local float i;
+	if (ui_he_drag || ui_he_pdrag || sui_click_held())
+		return;
+	if (_cursor_is_mouse_active)
+		_sui_mouse_move(_cursor_position, FALSE);
+	for (i = 0; i < he_n; i = i + 1)
+		if (sui_is_hovered(he_id[i]) || sui_is_hovered(strcat("he_sel_", he_id[i]))
+		 || sui_is_hovered(strcat("he_on_", he_id[i])))
+		{
+			HE_ResetElement(i);
+			return;
+		}
 };
 
 /*
@@ -2433,7 +2340,9 @@ void() HE_ResetAll =
 		nopt = HE_OptCount(he_id[i]);
 		for (j = 0; j < nopt; j = j + 1)
 			HE_ResetCvar(Gfx_Field(HE_OptDef(he_id[i], j), 0, "|"));
+		HE_ResetList(HE_Retired(he_id[i]));
 	}
+	HE_ResetList(HE_Retired(""));
 
 	// hud_scale has had no chip since build 66, but every panel sizes from it.
 	// Patch 798: the fixed block's other four are Display Info rows, walked above;
@@ -2441,7 +2350,7 @@ void() HE_ResetAll =
 	HE_ResetCvar("hud_scale");
 	HE_ResetCvar("spec_dist");
 
-	// Patch 632: rows of the Run lines pane until then, so a value set from it is
+	// Patch 632: rows of the lines' pane until then, so a value set from it is
 	// not stranded now that only the console reaches them.  LITERALS, like the
 	// two colour rows': on an install whose default.cfg predates a setting, the
 	// saved `seta` line creates it first and its "default" is the saved value
@@ -2449,24 +2358,14 @@ void() HE_ResetAll =
 	// what it found (measured on release 0.1.23's default.cfg, the review).
 	localcmd("seta cl_playerfade 1\nseta cl_playerfade_near 32\nseta cl_playerfade_far 128\n");
 	localcmd("seta hud_lines_color_own 5\nseta hud_lines_color_others 5\n");
-	// Patch 637: the two settings it moved that only the game code registers and
-	// that are not positions (those are HE_Default's), for the same reason.
-	localcmd("seta hud_lines_order 4\nseta hud_linegraph_plots 3\n");
 	localcmd("seta hud_lines_demo -1\nseta hud_lines_demo_far -1\n");      // Patch 745
 	localcmd("seta hud_watch_path_fails 0\nseta hud_watch_skipfail 1\n");   // Patch 778
 	localcmd("seta hud_compare_splits 1\nseta hud_compare_segs 1\nseta hud_compare_adviser 0\nseta hud_compare_gap 0\nseta hud_compare_report 0\n");
 	localcmd("seta hud_breakdown_line 0\n");
-	localcmd("seta hud_compare_graph 1\nseta hud_compare_sync 1\nseta hud_compare_point 1\n");
 	localcmd("seta hud_compare_speed_range 500\nseta hud_compare_energy_range 500\nseta hud_compare_time_range 2\n");
 	localcmd("seta hud_ghost 3\nseta hud_ghost_sync 0\nseta hud_ghost_pb 1\nseta hud_ghost_lines 1\n"
 	         "seta hud_ghost_offset 0.5\nseta hud_ghost_alpha 0.25\nseta hud_ghost_dither 1\nseta hud_ghost_near 256\n"
 	         "seta hud_ghost_names 1\n");
-	localcmd("seta hud_chat 1\n");          // Patch 798: default.cfg never sets it
-	localcmd("seta hud_strafe_width 1\nseta hud_strafe_height 1\n");      // P1943
-	localcmd("seta cl_sl_leadin 0\n"); // only the game code registers it (P1582: off)
-	// Patch 824: the Chat pane's, literals for the same reason (only the game code registers them).
-	localcmd("seta hud_chat_size 20\nseta hud_chat_w 0.3\nseta hud_chat_rows 12\nseta hud_chat_full 1\n"
-	         "seta hud_chat_lines 6\nseta hud_chat_time 30\nseta hud_chat_bg 0.5\n");
 
 	// And the panel itself, which can be dragged into a corner like anything else.
 	HE_ResetCvar("hud_edit_panel_x");
@@ -2555,8 +2454,19 @@ void() HE_MigrateDefaults =
 	if (cvar("hud_labels_rev") < 661)
 	{
 		if (HE_MoveOne("hud_lines_ref", 1, "0"))
-			print("hud: line labels now measure energy from your speedometer's zero (Line labels, Energy from)\n");
+			print("hud: line labels now measure energy from your speedometer's zero (hud_lines_ref 0)\n");
 		localcmd("seta hud_labels_rev 661\n");
+	}
+	// P3076 (Lex): one setting for how much of a line shows; the watched demo's own follows it.
+	registercvar("hud_lines_rev", "0", CVAR_ARCHIVE);
+	if (cvar("hud_lines_rev") < 3076)
+	{
+		if (cvar("hud_lines_demo") != -1)
+		{
+			localcmd("seta hud_lines_demo -1\n");
+			print("lines: a replay's line shows as much as the other runs' now (hud_edit, Demo lines)\n");
+		}
+		localcmd("seta hud_lines_rev 3076\n");
 	}
 	// Patch 810: portals rendered per view, 2 -> 16 (Lex in surf_tripportals' hub: "much better").
 	registercvar("portal_cfg_rev", "0", CVAR_ARCHIVE);
@@ -3236,6 +3146,8 @@ float(float evtype, float scanx, float chary, float devid) HUD_EditInputEvent =
 		if (scanx == K_MOUSE1 || scanx == K_MOUSE2)
 		{
 			sui_input_event(evtype, scanx, chary, devid);
+			if (scanx == K_MOUSE2 && evtype == IE_KEYDOWN)
+				HE_RightClick();
 			return TRUE;
 		}
 

@@ -2,7 +2,7 @@
 
 **I came up short. What should I change on the next attempt?**
 
-Pick a playable recording on the leaderboard and click **Compare**. In `hud_edit` → **Comparison**, enable **Surf Adviser**. After a matched ramp, the HUD suggests one experiment. For instance, if both players took off equally fast and flew for the same time, but you gained 14 u/s to their 39, try improving just that flight. If you took off 25 u/s slower and *gained the same amount*, the Adviser won't charge that deficit to your strafes.
+Pick a playable recording on the leaderboard and click **Compare**. In `hud_edit`, show **Comparison**, then turn on **Surf Adviser** in **Display Info**. After a matched ramp, the HUD suggests one experiment. For instance, if both players took off equally fast and flew for the same time, but you gained 14 u/s to their 39, try improving just that flight. If you took off 25 u/s slower and *gained the same amount*, the Adviser won't charge that deficit to your strafes.
 
 ## Surf Analyser: every fail, part by part
 

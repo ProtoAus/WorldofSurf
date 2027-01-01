@@ -2,7 +2,7 @@
 
 ## Use
 
-Open **`hud_edit board`** (the HUD editor's **Board** pane):
+**`hud_edit board`** has the volume; since P3076 the other three are console settings:
 
 - **Perfect sound:** Off / Dong / Bong / Bell. Original soft synthesized cues.
 - **Sound volume:** Mute through 100%, also scaled by master volume.

@@ -16352,6 +16352,18 @@ measured evidence, not implied by preparing a feed.
   `pi_lobby_smoke.py` was served this csprogs and drew the board. `.prev` is
   Patch 630's csprogs (`9ab0442f`) in all three places.
 
+### hud_edit: fewer rows (P3076, Lex: "it's too complicated") — 2027-01-02
+
+- A SETTING WITHOUT A ROW GOES IN `HE_Retired`, not nowhere: a right click on its element and `reset all` walk that
+  list, so nobody is left with a look no row can undo. One that only the game code registers needs its shipped value
+  in `HE_Literal` too (a config that saved it first is its own "default").
+- A part without a row that is on by default needs a switch in Display Info (Lex's rule).
+- `HE_Val` and `HE_Also` are for a row that stands for more than its cvar: run labels are the names and the numbers,
+  the volume reads Mute while no sound is picked, Show writes `hud_lines_demo -1`. Demo lines' box is
+  `HE_IsOn`/`HE_SetOn`: your own line, the watched demo's and the board's, and the labels, which draw without a line.
+- An element that is off has no outline, and a menu only while it is open. None of the three menus opens while the
+  editor is up, so they cannot be dragged.
+
 ### hud_edit: second sizes, what the speedometer shows, the keys' size (Patch 630) — 2026-10-11
 
 - `HE_OptDef` HAS TWO MORE KINDS. `s` is a second text size drawn like an

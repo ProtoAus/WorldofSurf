@@ -1,6 +1,7 @@
 # The engine build this QuakeC requires.
 # 31 Dec 2026: the engine commits got new numbers once more after 0.2.24; same files (0833213 is ead7f64f now, a477aa38 is 9187304f).
 # P3077: in the key bindings list the sensitivity slider goes from 0 to 1 and turn speed from 20 to 420 (client and menu QC only; no engine program, HL2 plugin, server QC, protocol, cfg or qcbuild change).
+# P3076: the HUD editor has fewer rows and options, no outlines for what is off, and a right click resets an element (client QC only)
 # P3073, landed after P3074: surf_interference's portals without edges, $selfillumtint and $selfillummask, bumped faces as bright as flat ones on maps with HDR light, and blended lit surfaces with the exposure in OpenGL (client engine, HL2 plugin and csprogs together: with this plugin an older engine has no vmt/unlitreflectanim for Vulkan; lobbies need nothing new; no server QC, menu QC, protocol, cfg or qcbuild change). The high-water mark stays P3074.
 # P3074: a save loaded right after a fail or another load keeps the view you turned to at high ping (client engine only; an older engine turns it back as before; lobbies need nothing new; no HL2 plugin, QC, protocol, cfg or qcbuild change).
 # P3072: the key binds as one list with a primary key and two alternates, sensitivity and turn speed above it, in config_menu and in Settings (client and menu QC only; new saved setting cl_keyslots, cl_keycfg_tab is gone; no engine program, HL2 plugin, server QC, protocol, cfg or qcbuild change).

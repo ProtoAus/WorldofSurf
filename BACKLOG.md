@@ -4699,6 +4699,14 @@ ENGINE_PATCHES.md is a record, not a to-do -- put the item here as well.
 - `PF_runclientphys` never loads basevelocity (pr_cmds.c ~10351): nothing calls it today, but an
   SSQC `runstandardplayerphysics` would inherit the client's X/Y carrier on a listen server.
 
+## The simpler HUD editor (P3076): what is left
+
+- The checks of `test_p630hud.py` (timer and graph panes), `test_p632lines.py` (pane, clicks), `test_p661labels.py`
+  (labels pane) and `test_raceghost.py` (PANE, PANECLICK) grade rows that are gone, so they fail now. Their other checks
+  still hold. Drop those when one of the arms is next run.
+- `HE_OptDef`'s kind `n`, the typed number, has no row any more (it was the ghost's offset and the save lead-in); its field,
+  `hud_edit click|key|type` and `HUD_EditPaste` are unused. Remove them, or give the offset a row again.
+
 ## surf_bossfight and doors that let players through (P3071): what is left
 
 - **Solid props do not ride.** The six hands of surf_bossfight's two clocks are solid props on func_rotating, so they stand still

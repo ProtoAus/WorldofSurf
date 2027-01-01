@@ -1,5 +1,11 @@
 # lextest.md — things waiting on a human
 
+## P3076: the simpler HUD editor (2 Jan)
+
+- Open it: is anything left that you never use, or gone that you miss? The save, video and vote menus cannot be moved any more, since they never show while the editor is open.
+- Right-click a few parts and a few names. Is it what you expect that size and settings go back too, not only the place?
+- **Demo lines** with a run ticked and with a replay open: one setting for both, and its box hides both.
+
 ## P3074: loading a save right after a fail, at high ping (2 Jan)
 
 - On a lobby with 200 ping or more (the player with 300 who reported it is best): fall, press load at once and keep turning. The view must stay where you turn it and not jump back a moment later. The same with load pressed twice quickly.
