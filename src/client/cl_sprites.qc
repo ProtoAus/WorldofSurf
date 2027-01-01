@@ -359,6 +359,7 @@ entity spr_gtracer;
   (spr_utracer's mask is WINDOW alone: VBSP gives those TRANSLUCENT|WINDOW) is drawn with
   DRAWFLAG_UNDERBLEND, before them. vbsp_sprite_under_rays bounds the rays a frame
   (a glare ray measured 27 us), and a sprite is asked again only after SPR_UNDER_AGE.
+  P3073: a hit costs a second ray, back from the sprite: one inside the brush stays on top of it.
 */
 #define DRAWFLAG_UNDERBLEND 0x2000      // engine Patch 847; an older engine ignores the bit
 entity spr_utracer;
@@ -3858,6 +3859,11 @@ void() Sprite_Draw =
 				{
 					traceline(eye, spr_org[i], MOVE_NOMONSTERS, spr_utracer);
 					spr_under[i] = (trace_fraction < 1);
+					if (spr_under[i])
+					{	// P3073: one set INTO the brush is not behind it (surf_interference's portal lamps, 1 unit deep in the floor's panel)
+						traceline(spr_org[i], eye, MOVE_NOMONSTERS, spr_utracer);
+						spr_under[i] = !trace_startsolid;
+					}
 					spr_utime[i] = time;
 					ub = ub - 1;
 					spr_utraced = spr_utraced + 1;

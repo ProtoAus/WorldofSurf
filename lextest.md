@@ -4,6 +4,11 @@
 
 - On a lobby with 200 ping or more (the player with 300 who reported it is best): fall, press load at once and keep turning. The view must stay where you turn it and not jump back a moment later. The same with load pressed twice quickly.
 
+## P3073: surf_interference and maps with HDR light (2 Jan)
+
+- surf_interference: surf up to and through each portal. Any edge, square or jump left, also while you move? Only still pictures were compared. Are the lamps' glows too strong for you?
+- surf_bossfight, surf_citypop, surf_agony or another map you know well: walls and floors with relief are a bit brighter now. Does anything look too bright?
+
 ## P3072: the key bindings list (2 Jan)
 
 - Press **K** in a map. Is it what you meant: one list, Primary, Alternate 1 and 2? Scroll up at the top for Sensitivity and Turn speed, click the number, type one, Enter, Apply.

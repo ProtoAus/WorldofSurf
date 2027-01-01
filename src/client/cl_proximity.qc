@@ -17,6 +17,10 @@
   others go to a program, a constant or vertex alphaGen, or an alpha test, and would pop or cut
   instead of fading.  A model with any other material is declined too, because an entity alpha
   fades every face of it.  The engine draws a declined model as before.
+
+  P3073: also $alpha <- P with no Subtract, which fades a piece in with distance (surf_interference's
+  sky behind its second portal), and an UnlitGeneric with an $envmap: vmt/unlitreflect multiplies the
+  entity's alpha in, so a declared $alpha of 1, the value the proxy replaces, is no hindrance there.
 ===========================================================================
 */
 
@@ -189,8 +193,13 @@ string() Prox_Resolve =
 	if (stof(Prox_Var("$additive")) || stof(Prox_Var("$alphatest")) ||
 	    stof(Prox_Var("$emissiveblendenabled")))
 		return "";
-	if (Prox_Var("$alpha") != "" || Prox_Var("$vertexalpha") != "")
-		return "";                  // a constant or vertex alphaGen ignores the entity's alpha
+	if (Prox_Var("$vertexalpha") != "")
+		return "";                  // a vertex alphaGen ignores the entity's alpha
+	if (Prox_Var("$alpha") != "")
+	{                               // and so does a constant one; vmt/unlitreflect multiplies the two
+		if (Prox_Var("$envmap") == "" || stof(Prox_Var("$alpha")) != 1)
+			return "";
+	}
 	for (i = 0; i < pk_n; i = i + 1)
 		if (pk_kind[i] == "animatedtexture")
 			return "";              // vmt/animated
@@ -200,6 +209,8 @@ string() Prox_Resolve =
 			sub = i;                // the last writer wins: Source binds them in order
 	if (sub < 0)
 		return "";                  // separate tests: QC's || evaluates both sides
+	if (pk_kind[sub] == "playerproximity")
+		return (pk_scale[sub]) ? sprintf("%g 0", -pk_scale[sub]) : "";    // alpha = scale * distance
 	if (pk_kind[sub] != "subtract")
 		return "";
 	for (i = 0; i < pk_n; i = i + 1)
@@ -218,7 +229,8 @@ string() Prox_Resolve =
 	return sprintf("%g %g", pk_scale[pp], stof(v));
 };
 
-// The texture name getsurfacetexture gives, as a path under materials/ without .vmt.
+// The texture name getsurfacetexture gives, as a path under materials/ without .vmt.  Hammer also
+// writes names that begin with a slash (surf_interference), which no file path may.
 string(string t) Prox_MatName =
 {
 	t = strreplace("\\", "/", strtolower(t));
@@ -226,6 +238,8 @@ string(string t) Prox_MatName =
 		t = substring(t, 10, -1);
 	if (substring(t, -4, 4) == ".vmt")
 		t = substring(t, 0, strlen(t) - 4);
+	while (substring(t, 0, 1) == "/")
+		t = substring(t, 1, -1);
 	return t;
 };
 

@@ -24,6 +24,12 @@
 ### P3074 Loading a save right after a fail is smooth at high ping
 - At high ping, loading a save right after falling (or loading twice quickly) turned your view back a moment later. Your view now stays where you turn it.
 
+### P3073 surf_interference: portals without edges
+- The portals on surf_interference no longer have a dark square or a rectangle around them, and you can see the course through the second one as you come near.
+- Its lamps are orange instead of white and their glow is no longer cut off, its crystals glow, and the disk at the end is calmer.
+- Maps with HDR light: walls and floors with surface relief are now as bright as the flat ones beside them. They were often a little too dark, with a visible step between the two.
+- OpenGL: glass, water and other see-through surfaces that take the map's light now follow the automatic brightness and your map brightness setting.
+
 ### P3072 Key bindings: one clear list
 - Press K, or open Settings, Key bindings: every action is a line with a primary key and two alternates, in one list with headings. Click a key to change it, right-click to clear it.
 - Scroll up from the top of the list for sensitivity and turn speed. Drag a slider, or click its number and type the value you want.
