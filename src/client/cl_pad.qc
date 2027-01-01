@@ -29,7 +29,7 @@ float(float i) PadCur_Means =
 {
 	local float spec;
 	spec = Spec_Active();
-	if (kc_cap_i >= 0 || (!spec && !rec_wt_open && !UI_CursorHeld())) return 0;     // a bind wants the button itself
+	if (bl_mode == BL_CAPTURE || (!spec && !rec_wt_open && !UI_CursorHeld())) return 0;     // a bind wants the button itself
 	if (i == 0) return K_MOUSE1;
 	if (i == 1) return K_ESCAPE;
 	if (i == 2) return K_MOUSE2;

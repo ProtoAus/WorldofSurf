@@ -119,9 +119,9 @@ void() MSet_Pad =
 		label = KC_F(i, 1);
 		hint = strcat(KC_F(i, 5), "  /  ", KC_F(i, 2));
 		if (!MSet_Match(label, hint, strcat("controller buttons ", KC_F(i, 0), " ", KC_F(i, 3)))) continue;
-		if (mset_key_capture == i + 1 && mset_key_pad) hint = "Press a button or key. Esc cancels";
+		if (mset_key_capture == i + 1) hint = "Press a button or key. Esc cancels";
 		else if (mset_key_result == i && cltime < mset_key_until) hint = mset_key_status;
 		y = MSet_Row(label, hint);
-		if (y >= 0) MSet_KeySlots(i, y, TRUE);
+		if (y >= 0) MSet_KeySlots(i, y);
 	}
 };

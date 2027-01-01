@@ -297,7 +297,7 @@ void() Describe_Client =
 	cvar_setdescription("hud_keyhint", "Show the key hint in the corner. 0 off, 1 on.");
 	cvar_setdescription("hud_keyhint_x", "Horizontal position of the key hint, from 0 (left) to 1 (right).");
 	cvar_setdescription("hud_keyhint_y", "Vertical position of the key hint, from 0 (top) to 1 (bottom).");
-	cvar_setdescription("cl_keycfg_tab", "Set by the game; leave it alone. Remembers the last tab in the key menu.");
+	cvar_setdescription("cl_keyslots", "Set by the game; leave it alone. Keys you gave another column in the key menu.");
 	cvar_setdescription("cl_knife_choice", "Which knife model you use. Pick it in the knife menu.");
 	cvar_setdescription("cl_knife_arm_choice", "Which arms you use with the knife. Pick it in the knife menu.");
 	cvar_setdescription("cl_knife_sleeve", "Knife sleeve style. auto picks for you, none hides it.");

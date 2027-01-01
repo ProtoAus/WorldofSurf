@@ -12,18 +12,21 @@
 
       config_menu                       toggle
       config_menu status                every row, its command and its keys
-      config_menu bind <id> <key> [s]   what a press in slot s (0/1) does
-      config_menu clear <id> [s]        what a right-click on slot s does
-      config_menu capture <id> [s]      open and wait for a key, as a click does
+      config_menu bind <id> <key> [s]   the key on its s-th bind (0/1), saved at once
+      config_menu clear <id> [s]        its s-th bind cleared
+      config_menu capture <id> [s]      open and wait for a key in column s (0-2), as a click does
       config_menu reset                 every row back to default.cfg's keys
-      config_menu yaw|sens <v>          the two sliders
+      config_menu yaw|sens <v>          turn speed and sensitivity
       config_menu hint                  the bottom-left strip as drawn
-      config_menu actions|keyboard      open on that tab (cl_keycfg_tab)
+      config_menu actions|keyboard      the list, or the drawn keyboard
       config_menu place <id> <key>      what a click on a drawn key does with row <id> picked
       config_menu clearkey <key>        what a right-click on a drawn key does
       config_menu layout [caps]         the drawing's caps, names the engine lacks, the strip
       config_menu custom [<command>]    Your own command + Enter: the pick (none: drop it)
       config_menu editkey <key> [<cmd>] Selected key's Edit + Enter (no command: clear)
+
+  P3072: the list is WOS-Next's Key bindings window (sh_bindlist.qc). config_menu always opens on it; the
+  drawn keyboard is behind its Keyboard button.
 
   Patch 1392, the Keyboard tab: a drawn keyboard and mouse, each cap showing its
   bind. With an action picked, a click puts it on the key (KC_Assign into a new
@@ -38,6 +41,7 @@
 */
 
 #include "../shared/sh_keycfg.qc"
+#include "../shared/sh_bindlist.qc"
 
 // The strip's items: rows of the table above, in the order asked for.
 float(float n) KC_HintRow =
@@ -68,11 +72,6 @@ string(float n) KC_HintLabel =
 
 float  kc_open;
 float  kc_dirty;                // a bind or a slider changed: cfg_save on close
-float  kc_cap_i, kc_cap_s;      // the slot waiting for a key; -1 none
-float  kc_eatkey;               // the key a capture took: its repeats and release too
-float  kc_hov_i, kc_hov_s;      // the chip under the pointer at the last draw
-float  kc_hov_slider;           // 1 yaw, 2 sensitivity, 3 yaw on the ground, 0 none
-float  kc_armed, kc_armat;      // `reset keys` asks twice
 string kc_status;
 float  kc_statusat;
 float  kc_cacheat;              // cltime of the last read; 0 = read now
@@ -146,10 +145,7 @@ void() KC_Register =
 	registercvar("hud_keyhint",   "1",      CVAR_ARCHIVE);
 	registercvar("hud_keyhint_x", "0.0448", CVAR_ARCHIVE);
 	registercvar("hud_keyhint_y", "0.9582", CVAR_ARCHIVE);
-	registercvar("cl_keycfg_tab", "0",      CVAR_ARCHIVE);
-	kc_cap_i = -1;
-	kc_eatkey = -1;
-	kc_hov_i = -1;
+	BL_Register();
 	kc_sel = -1;
 	kc_kb_hovrow = -1;
 };
@@ -340,14 +336,12 @@ void(float scan) KC_KeyClick =
 };
 
 // cl_yawspeed is not archived by the engine; seta archives it (cl_gfx.qc's Gfx_Cycle note).
-// P2803: `which` 3 is cl_yawspeed_ground, where 0 is "as in the air".
-string(float which) KC_YawVar = { return which == 3 ? "cl_yawspeed_ground" : "cl_yawspeed"; };
-void(float which, float v) KC_SetYaw =
+void(float v) KC_SetYaw =
 {
 	v = bound(0, floor(v / 5 + 0.5) * 5, 1000);
-	if (v == cvar(KC_YawVar(which)))
+	if (v == cvar("cl_yawspeed"))
 		return;
-	localcmd(sprintf("seta %s %g\n", KC_YawVar(which), v));
+	localcmd(sprintf("seta cl_yawspeed %g\n", v));
 	kc_dirty = TRUE;
 };
 
@@ -359,12 +353,6 @@ void(float v) KC_SetSens =
 	localcmd(sprintf("seta sensitivity %g\n", v));
 	kc_dirty = TRUE;
 };
-
-// The sliders' travel: yaw linear 0..600, sensitivity logarithmic 0.05..10.
-#define KC_SENS_LO 0.05
-#define KC_SENS_HI 10
-float(float v) KC_SensT = { return bound(0, log(max(v, KC_SENS_LO) / KC_SENS_LO) / log(KC_SENS_HI / KC_SENS_LO), 1); };
-float(float t) KC_SensV = { return KC_SENS_LO * pow(KC_SENS_HI / KC_SENS_LO, t); };
 
 /*
   P1400: the Keyboard tab's two text fields. While one has the keyboard every key
@@ -546,10 +534,9 @@ void() KC_Close =
 	if (!kc_open)
 		return;
 	kc_open = FALSE;
+	BL_Close();
 	KC_FieldStop();
 	sui_keys_forget();
-	kc_cap_i = -1;
-	kc_armed = FALSE;
 	kc_sel = -1;                    // reopened later, a click only reads a key until one is picked
 	sui_tooltip_reset();
 	sui_reset_actions();            // a slider held through ESC would drag on the next open
@@ -564,17 +551,14 @@ void() KC_Close =
 
 void(float t) KC_SetTab =
 {
-	t = (t == KC_TAB_KEYS) ? KC_TAB_KEYS : KC_TAB_ROWS;
 	if (t != kc_tab)
 	{
-		kc_cap_i = -1;
-		kc_armed = FALSE;
 		KC_FieldStop();
 		sui_tooltip_reset();
+		if (t == KC_TAB_ROWS) BL_Open(FALSE);
+		else BL_Close();
 	}
 	kc_tab = t;
-	if (cvar("cl_keycfg_tab") != t)
-		cvar_set("cl_keycfg_tab", ftos(t));
 };
 
 void() KC_Open =
@@ -596,16 +580,11 @@ void() KC_Open =
 	kc_open = TRUE;
 	KC_FieldStop();
 	sui_keys_forget();
-	kc_cap_i = -1;
-	kc_eatkey = -1;
-	kc_armed = FALSE;
-	kc_hov_i = -1;
-	kc_hov_slider = 0;
-	kc_tab = (cvar("cl_keycfg_tab") == KC_TAB_KEYS) ? KC_TAB_KEYS : KC_TAB_ROWS;
+	kc_tab = KC_TAB_ROWS;
 	kc_kb_hov = 0;
 	kc_kb_hovrow = -1;
 	sui_reset_actions();
-	KC_Refresh();
+	BL_Open(FALSE);
 	UI_CursorClaim(UIC_KEYCFG);
 };
 
@@ -867,7 +846,9 @@ float(string cmd) KC_Console =
 	a = argv(1);
 	if (a == "")
 	{
-		if (kc_open)
+		if (kc_open && bl_open && bl_changed)
+			BL_Note("Apply or cancel your changes first.");         // not lost to the key that opened it
+		else if (kc_open)
 			KC_Close();
 		else
 			KC_Open();
@@ -876,11 +857,13 @@ float(string cmd) KC_Console =
 	if (a == "status")
 	{
 		KC_Refresh();
-		print(sprintf("config_menu: open %g capture %g/%g savepanel %g hold %g/%g ",
-		              kc_open, kc_cap_i, kc_cap_s, rec_sl_open, rec_sl_holding, rec_sl_holdkey));
+		print(sprintf("config_menu: open %g mode %g slot %g/%g savepanel %g hold %g/%g ",
+		              kc_open, bl_mode, bl_row, bl_col, rec_sl_open, rec_sl_holding, rec_sl_holdkey));
 		print(sprintf("yawspeed %g sensitivity %g\n", cvar("cl_yawspeed"), cvar("sensitivity")));
 		print(sprintf("config_menu: tab %g picked %s field %g own [%s] keys [%s]\n", kc_tab,
 		              (kc_sel >= 0) ? KC_F(kc_sel, 0) : ((kc_sel == KC_CUSTOM) ? "own" : "-"), kc_fld, kc_cmd, kc_ckeys));
+		print(sprintf("config_menu: list first %g tuning %g changed %g look %g %g note [%s] slots [%s]\n", bl_first, bl_tuning,
+		              bl_changed, bl_val[0], bl_val[1], bl_note, cvar_string("cl_keyslots")));
 		for (i = 0; i < KC_N; i = i + 1)
 			print(sprintf("config_menu: %-9s %-14s %-11s keys [%s]\n",
 			              KC_F(i, 0), KC_F(i, 1), KC_F(i, 2), kc_keys[i]));
@@ -897,7 +880,7 @@ float(string cmd) KC_Console =
 		KC_Reset();
 		return TRUE;
 	}
-	if (a == "yaw")  { KC_SetYaw(1, stof(argv(2)));  return TRUE; }
+	if (a == "yaw")  { KC_SetYaw(stof(argv(2)));  return TRUE; }
 	if (a == "sens") { KC_SetSens(stof(argv(2))); return TRUE; }
 	if (a == "actions" || a == "keyboard")
 	{
@@ -1004,9 +987,9 @@ float(string cmd) KC_Console =
 		KC_Open();
 		if (kc_open)
 		{
-			KC_SetTab(KC_TAB_ROWS);     // the waiting chip is on the Actions tab
-			kc_cap_i = i;
-			kc_cap_s = bound(0, stof(argv(3)), 1);
+			KC_SetTab(KC_TAB_ROWS);
+			BL_Pick(bl_at[i]);
+			BL_Wait(i, bound(0, stof(argv(3)), 2));
 			print(sprintf("config_menu: waiting for a key for %s\n", KC_F(i, 0)));
 		}
 		return TRUE;
@@ -1020,6 +1003,14 @@ float(string cmd) KC_Console =
   manners: MOUSE1 and MOUSE2 are the panel's, ESC closes, other keys keep their
   binds (the key bound to config_menu closes it that way).
 */
+// The list's share of a key event. A press it took has its release eaten too, after it closes as well.
+float(float evtype, float scanx, float chary) KC_ListEvent =
+{
+	if (!BL_Event(evtype, scanx, chary)) return FALSE;
+	if (evtype == IE_KEYDOWN) KC_FieldOwn(scanx, TRUE);
+	return TRUE;
+};
+
 float(float evtype, float scanx, float chary, float devid) KC_CaptureEvent =
 {
 	if (evtype == IE_KEYUP)
@@ -1028,6 +1019,7 @@ float(float evtype, float scanx, float chary, float devid) KC_CaptureEvent =
 		KC_FieldOwn(scanx, FALSE);
 		if (kc_fld)
 			KC_FieldKey(evtype, scanx, chary);
+		BL_Event(evtype, scanx, chary);
 		return TRUE;
 	}
 	if (!kc_open)
@@ -1054,30 +1046,15 @@ float(float evtype, float scanx, float chary, float devid) KC_CaptureEvent =
 			KC_FieldKey(evtype, scanx, chary);
 		return TRUE;
 	}
-	if (kc_eatkey != -1 && scanx == kc_eatkey)
-	{
-		if (evtype == IE_KEYUP)
-			kc_eatkey = -1;
-		return TRUE;
-	}
-	if (kc_cap_i < 0 || evtype != IE_KEYDOWN || chat_rep)
+	if (!bl_mode && !bl_eat)
+		return FALSE;
+	if (bl_mode != BL_NUMBER && chat_rep && scanx != bl_eat)
 		return FALSE;               // a key held from before keeps its repeats and release
-	if (Pad_Stick(keynumtostring(scanx)))
-		return TRUE;
-	kc_eatkey = scanx;
-	// A click binds Mouse 1 only on the waiting chip; anywhere else it cancels.
-	if (scanx == K_ESCAPE || (scanx == K_MOUSE1 && (kc_hov_i != kc_cap_i || kc_hov_s != kc_cap_s)))
-		KC_Say("cancelled");
-	else
-		KC_Assign(kc_cap_i, Pad_Key(scanx) ? kc_cnt[kc_cap_i] : kc_cap_s, scanx);     // P2689: a controller's button is added, the key stays
-	kc_cap_i = -1;
-	return TRUE;
+	return KC_ListEvent(evtype, scanx, chary);
 };
 
 float(float evtype, float scanx, float chary, float devid) KC_InputEvent =
 {
-	local float step;
-
 	if (!kc_open)
 		return FALSE;
 	if (evtype == IE_MOUSEABS)
@@ -1088,6 +1065,9 @@ float(float evtype, float scanx, float chary, float devid) KC_InputEvent =
 	if (evtype != IE_KEYDOWN && evtype != IE_KEYUP)
 		return FALSE;
 
+	if (bl_open)
+	if (KC_ListEvent(evtype, scanx, chary))
+		return TRUE;
 	if (scanx == K_MOUSE1)
 	{
 		if (evtype == IE_KEYDOWN)
@@ -1101,23 +1081,11 @@ float(float evtype, float scanx, float chary, float devid) KC_InputEvent =
 		{
 			if (kc_tab == KC_TAB_KEYS)
 				KC_ClearKey(kc_kb_hov);
-			else if (kc_hov_i >= 0)
-				KC_Clear(kc_hov_i, kc_hov_s);
 		}
 		return TRUE;
 	}
 	if (scanx == K_MWHEELUP || scanx == K_MWHEELDOWN)
-	{
-		if (evtype == IE_KEYDOWN)
-		{
-			step = (scanx == K_MWHEELUP) ? 1 : -1;
-			if (kc_hov_slider == 1 || kc_hov_slider == 3)
-				KC_SetYaw(kc_hov_slider, cvar(KC_YawVar(kc_hov_slider)) + step * 5);
-			else if (kc_hov_slider == 2)
-				KC_SetSens(cvar("sensitivity") + step * 0.01);
-		}
 		return TRUE;
-	}
 	if (evtype == IE_KEYDOWN && scanx == K_ESCAPE)
 	{
 		KC_Close();
@@ -1153,60 +1121,6 @@ float(string id, vector pos, vector sz, string label, vector fill, vector fg, fl
 	return UK_ButtonEx(id, pos, sz, label, 8 * sc, style, TRUE, sel);
 };
 
-// One key slot of row i.
-void(float i, float s, vector pos, vector sz, float sc) KC_Chip =
-{
-	local string id, k, lab;
-	local float hot, cap;
-	local vector fill, fg, glyph;
-
-	id = sprintf("kc_k%g_%g", i, s);
-	sui_action_element(pos, sz, id, sui_noop);
-	hot = sui_is_hovered(id);
-	cap = (kc_cap_i == i && kc_cap_s == s);
-	k = Gfx_Field(kc_keys[i], s, " ");
-	if (hot)
-	{
-		kc_hov_i = i;
-		kc_hov_s = s;
-	}
-
-	fill = SUI_THEME_CHIP;
-	fg = SUI_THEME_TEXT;
-	lab = KC_KeyLabel(k);
-	if (k == "")
-	{
-		fill = SUI_THEME_WELL;
-		fg = SUI_THEME_MUTED;
-		lab = "-";
-	}
-	if (cap)
-	{
-		sui_style_box(pos, sz, 3 * sc, SUI_THEME_SELECTED, SUI_THEME_FOCUS, 1);
-		lab = "press";
-		fg = SUI_THEME_FOCUS;
-	}
-	else if (sui_is_held(id))
-		sui_roundbox(pos, sz, 3 * sc, SUI_THEME_PRESSED, 1);
-	else if (hot)
-		sui_style_box(pos, sz, 3 * sc, SUI_THEME_HOVER, SUI_THEME_EDGE_HI, 1);
-	else
-		sui_roundbox(pos, sz, 3 * sc, fill, 1);
-
-	glyph = sui_native_text_size(8 * sc);
-	sui_native_text([pos_x + (sz_x - KC_TextW(lab, 8 * sc)) * 0.5, pos_y + (sz_y - glyph_y) * 0.5, 0],
-	                lab, 8 * sc, fg, cap ? 0.6 + 0.4 * fabs(sin(cltime * 5)) : 1);
-	if (k != "" && !cap)
-		sui_tooltip_for(id, "Click, then press a key. Right-click clears.", sc);
-
-	if (sui_is_released(id))
-	{
-		kc_cap_i = i;
-		kc_cap_s = s;
-		kc_armed = FALSE;
-	}
-};
-
 // A group heading: accent text over a hairline.
 void(vector pos, float w, string title, float sc) KC_Heading =
 {
@@ -1216,118 +1130,12 @@ void(vector pos, float w, string title, float sc) KC_Heading =
 	sui_fill([pos_x, pos_y + 11 * sc, 0], [w, 1, 0], SUI_THEME_EDGE_HI, 0.7, 0);
 };
 
-// A slider row: label, -, track, +, value. which: 1 yaw, 2 sensitivity, 3 yaw on the ground.
-void(float which, vector pos, float labw, float w, float rh, float sc) KC_Slider =
-{
-	local string id, val, lab;
-	local float t, tw, bw, valw, v, hot;
-	local vector tp, ts, glyph;
-
-	glyph = sui_native_text_size(8 * sc);
-	bw = 10 * sc;
-	valw = 24 * sc;
-	if (which != 2)
-	{
-		lab = which == 3 ? "On ground" : "Turn speed";
-		v = cvar(KC_YawVar(which));
-		t = bound(0, v / 600, 1);
-		val = (which == 3 && v <= 0) ? "same" : sprintf("%g", v);
-	}
-	else
-	{
-		lab = "Sensitivity";
-		v = cvar("sensitivity");
-		t = KC_SensT(v);
-		val = sprintf("%.2f", v);
-	}
-	sui_native_text([pos_x, pos_y + (rh - glyph_y) * 0.5, 0], lab, 8 * sc, SUI_THEME_DIM, 1);
-
-	id = sprintf("kc_sl%g", which);
-	tp = [pos_x + labw + bw + 3 * sc, pos_y + sc, 0];
-	tw = w - labw - 2 * bw - 6 * sc - valw - 3 * sc;
-	ts = [tw, rh - 2 * sc, 0];
-	sui_action_element(tp, ts, id, sui_noop);
-	hot = (sui_is_hovered(id) || sui_is_held(id));
-	if (hot)
-		kc_hov_slider = which;
-	if (sui_is_held(id))
-	{
-		t = bound(0, (_cursor_position_x - tp_x) / tw, 1);
-		if (which != 2)
-			KC_SetYaw(which, t * 600);
-		else
-			KC_SetSens(KC_SensV(t));
-	}
-	sui_style_box([tp_x, tp_y + ts_y * 0.5 - 2 * sc, 0], [tw, 4 * sc, 0], 2 * sc,
-	              SUI_THEME_WELL, hot ? SUI_THEME_EDGE_HI : SUI_THEME_EDGE, 1);
-	if (t > 0)
-		sui_roundbox([tp_x, tp_y + ts_y * 0.5 - 2 * sc, 0], [max(4 * sc, tw * t), 4 * sc, 0], 2 * sc,
-		             SUI_THEME_ACCENT, hot ? 1 : 0.75);
-	sui_roundbox([tp_x + tw * t - 3 * sc, tp_y + ts_y * 0.5 - 4 * sc, 0], [6 * sc, 8 * sc, 0], 2.5 * sc,
-	             hot ? SUI_THEME_TEXT : SUI_THEME_DIM, 1);
-	sui_tooltip_for(id, (which == 1)
-		? "How fast the turn binds (+left / +right) turn, in degrees a second."
-		: (which == 3) ? "The same binds while you stand on the ground, for a prestrafe. 0 is the same as Turn speed."
-		: "Mouse sensitivity. The wheel nudges it while the pointer is here.", sc);
-
-	if (KC_Button(sprintf("kc_sm%g", which), [pos_x + labw, pos_y + sc, 0], [bw, rh - 2 * sc, 0],
-	              "-", SUI_THEME_CHIP, SUI_THEME_DIM, sc))
-	{
-		if (which != 2) KC_SetYaw(which, v - 5); else KC_SetSens(v - 0.05);
-	}
-	if (KC_Button(sprintf("kc_sp%g", which), [tp_x + tw + 3 * sc, pos_y + sc, 0], [bw, rh - 2 * sc, 0],
-	              "+", SUI_THEME_CHIP, SUI_THEME_DIM, sc))
-	{
-		if (which != 2) KC_SetYaw(which, v + 5); else KC_SetSens(v + 0.05);
-	}
-	sui_native_text([pos_x + w - KC_TextW(val, 8 * sc), pos_y + (rh - glyph_y) * 0.5, 0],
-	                val, 8 * sc, SUI_THEME_WARN, 1);
-};
-
-// One key row: label, two slots, and how many more keys it has.
-void(float i, vector pos, float labw, float chipw, float rh, float sc) KC_Row =
-{
-	local vector glyph;
-	local float x, more;
-	local string id;
-
-	glyph = sui_native_text_size(8 * sc);
-	sui_native_text([pos_x, pos_y + (rh - glyph_y) * 0.5, 0], i == 48 ? "NR compare (hold)" : KC_F(i, 1), 8 * sc,
-	                (kc_cap_i == i) ? SUI_THEME_TEXT : SUI_THEME_DIM, 1);
-	x = pos_x + labw;
-	KC_Chip(i, 0, [x, pos_y + sc, 0], [chipw, rh - 2 * sc, 0], sc);
-	x = x + chipw + 3 * sc;
-	KC_Chip(i, 1, [x, pos_y + sc, 0], [chipw, rh - 2 * sc, 0], sc);
-	x = x + chipw + 3 * sc;
-	more = kc_cnt[i] - 2;
-	if (more > 0)
-	{
-		id = sprintf("kc_more%g", i);
-		sui_action_element([x, pos_y + sc, 0], [12 * sc, rh - 2 * sc, 0], id, sui_noop);
-		sui_native_text([x + sc, pos_y + (rh - glyph_y) * 0.5, 0], sprintf("+%g", more), 8 * sc,
-		                SUI_THEME_MUTED, 1);
-		sui_tooltip_for(id, sprintf("Also on: %s", kc_keys[i]), sc);
-	}
-};
-
 // True where the n-th listed row starts a column or a group: it gets a heading.
 float(float n) KC_NewGroup =
 {
 	if (n == 0 || n == KC_COL1 || n == KC_COL2)
 		return TRUE;
 	return strcmp(KC_F(KC_Order(n), 5), KC_F(KC_Order(n - 1), 5)) != 0;
-};
-
-// A column's next line: a heading where the group changes, then the n-th listed row.
-float(float n, vector p, float y, float labw, float chipw, float colw, float rh, float sc) KC_ColumnRow =
-{
-	if (KC_NewGroup(n))
-	{
-		KC_Heading([p_x, y, 0], colw, KC_F(KC_Order(n), 5), sc);
-		y = y + rh;
-	}
-	KC_Row(KC_Order(n), [p_x, y, 0], labw, chipw, rh, sc);
-	return y + rh;
 };
 
 // How many of s's characters fit in width w at text size want.
@@ -1465,20 +1273,20 @@ float(string id, vector pos, vector sz, string label, float on, float sc) KC_Seg
 	return UK_Seg(id, pos, sz, label, 7 * sc, on);      // P1900
 };
 
-// Both tabs' title row: the title, the tab switch, "Esc closes". -> the tab clicked, or -1.
+// The Keyboard tab's title row: the title, the way back to the list, "Esc closes". -> the tab clicked, or -1.
 float(vector p, float panw, float pad, float sc) KC_Header =
 {
 	local float x, segw, h, t;
 
-	sui_native_text([p_x + pad, p_y + 6 * sc, 0], "Key configuration", 10 * sc, SUI_THEME_TEXT, 1);
+	sui_native_text([p_x + pad, p_y + 6 * sc, 0], "Key bindings", 10 * sc, SUI_THEME_TEXT, 1);
 	sui_native_text([p_x + panw - pad - KC_TextW("Esc closes", 7 * sc), p_y + 8 * sc, 0],
 	                "Esc closes", 7 * sc, SUI_THEME_MUTED, 1);
 	segw = 44 * sc;
 	h = 13 * sc;
-	x = p_x + pad + KC_TextW("Key configuration", 10 * sc) + 10 * sc;
+	x = p_x + pad + KC_TextW("Key bindings", 10 * sc) + 10 * sc;
 	UK_SegWell([x, p_y + 4 * sc, 0], [segw * 2, h, 0]);
 	t = -1;
-	if (KC_Seg("kc_tab0", [x, p_y + 4 * sc, 0], [segw, h, 0], "Actions", kc_tab == KC_TAB_ROWS, sc))
+	if (KC_Seg("kc_tab0", [x, p_y + 4 * sc, 0], [segw, h, 0], "List", kc_tab == KC_TAB_ROWS, sc))
 		t = KC_TAB_ROWS;
 	if (KC_Seg("kc_tab1", [x + segw, p_y + 4 * sc, 0], [segw, h, 0], "Keyboard", kc_tab == KC_TAB_KEYS, sc))
 		t = KC_TAB_KEYS;
@@ -1987,13 +1795,69 @@ void(vector scr) KC_DrawKeys =
 		KC_Close();
 };
 
+// The list as WOS-Next's window, 720 x 560 of its pixels at `u` each, smaller where the screen is.
+void(vector scr) KC_DrawList =
+{
+	local float sc, u, x, y, done, tab;
+	local vector p, sz;
+
+	sc = ui_cv_scale;
+	if (sc <= 0) sc = 2;
+	sc = min(sc, scr_x * 0.96 / 360, scr_y * 0.96 / 280);
+	u = sc * 0.5;
+	sz = [720 * u, 560 * u, 0];
+	p = [floor((scr_x - sz_x) * 0.5), floor((scr_y - sz_y) * 0.5), 0];
+
+	sui_begin(scr_x, scr_y);
+	Font_Set(ui_font_ui);
+	sui_fill('0 0 0', [scr_x, scr_y, 0], '0 0 0', 0.35, 0);
+	sui_action_element(p, sz, "kc_panel", sui_noop);
+	sui_style_panel(p, sz, 14 * u, 1);
+	sui_fill([p_x + 12 * u, p_y + 46 * u, 0], [sz_x - 24 * u, 1, 0], SUI_THEME_EDGE_HI, 0.7, 0);
+	UK_Fill([p_x + 20 * u, p_y + 18 * u, 0], [10 * u, 10 * u, 0], 5 * u, SUI_THEME_ACCENT, 1);
+	BL_Left([p_x + 44 * u, p_y, 0], [200 * u, 46 * u, 0], "Key bindings", 19 * u, SUI_THEME_TEXT, 1);
+	if (bl_changed)
+		BL_Left([p_x + 44 * u + UK_TextW("Key bindings", 19 * u) + 18 * u, p_y, 0], [170 * u, 46 * u, 0], "Unsaved changes",
+		        15 * u, SUI_THEME_WARN, 1);
+	x = p_x + sz_x;
+	y = p_y + 9 * u;
+	tab = BL_Button("kc_tab1", [x - 290 * u, y, 0], [90 * u, 28 * u, 0], "Keyboard", FALSE, u);
+	sui_tooltip_for("kc_tab1", "Your binds on a drawn keyboard and mouse.", sc);
+	if (BL_Button("bl_defaults", [x - 194 * u, y, 0], [140 * u, 28 * u, 0], "Restore defaults", FALSE, u) && !bl_mode)
+	{
+		bl_mode = BL_RESET;
+		BL_Note("Every key and controller button back to its default?");
+	}
+	if (BL_Button("bl_close", [x - 46 * u, y, 0], [30 * u, 28 * u, 0], "X", FALSE, u))
+		bl_done = -1;
+	BL_Draw([p_x + 12 * u, p_y + 46 * u, 0], [sz_x - 24 * u, sz_y - 46 * u, 0], sc);
+	sui_end();
+	Font_Reset();
+
+	// After sui_end, as HUD_EditDraw does: closing inside the bracket would drop
+	// the cursor with sui's click-once actions still latched.
+	done = bl_done;
+	bl_done = 0;
+	if (done > 0)
+	{
+		if (bl_changed)
+		{
+			BL_Apply();
+			kc_dirty = TRUE;
+		}
+		KC_Close();
+	}
+	else if (done < 0)
+		KC_Close();
+	else if (tab)
+	{
+		if (bl_changed) BL_Note("Apply or cancel your changes first.");
+		else KC_SetTab(KC_TAB_KEYS);
+	}
+};
+
 void(vector scr) KC_Draw =
 {
-	local float sc, fit, pad, rh, labw, chipw, colw, gap, panw, panh, y, y0, i, done, bw, tab;
-	local vector p, c0, c1;
-	local string foot;
-	local vector footc;
-
 	if (!kc_open)
 		return;
 	// A panel that takes the mouse after this opened (the board, a replay, the
@@ -2003,117 +1867,15 @@ void(vector scr) KC_Draw =
 		KC_Close();
 		return;
 	}
-	if (cltime - kc_cacheat > 0.5)
-		KC_Refresh();
-	if (kc_armed && cltime - kc_armat > 3)
-		kc_armed = FALSE;
-	kc_hov_i = -1;
-	kc_hov_slider = 0;
 	if (kc_tab == KC_TAB_KEYS)
 	{
+		if (cltime - kc_cacheat > 0.5)
+			KC_Refresh();
 		KC_DrawKeys(scr);
 		return;
 	}
 	kc_kb_hov = 0;
-
-	sc = ui_cv_scale;
-	if (sc <= 0) sc = 2;
-	fit = min(scr_x * 0.96 / 568, scr_y * 0.96 / 336);   // three columns (568 wide); panh at sc 1 (21 lines)
-	if (sc > fit)
-		sc = max(1, floor(fit * 2) / 2);
-
-	pad   = 8 * sc;
-	rh    = 13 * sc;
-	labw  = 70 * sc;
-	chipw = 44 * sc;
-	colw  = labw + 2 * chipw + 6 * sc + 12 * sc;
-	gap   = 12 * sc;
-	panw  = pad * 2 + colw * 3 + gap * 2;
-	panh  = 6 * sc + 18 * sc + 21 * rh + 4 * sc + rh + 2 * sc + 4 * sc + 10 * sc + 6 * sc;
-	p = [floor((scr_x - panw) * 0.5), floor((scr_y - panh) * 0.5), 0];
-
-	sui_begin(scr_x, scr_y);
-	Font_Set(ui_font_ui);
-	sui_fill('0 0 0', [scr_x, scr_y, 0], '0 0 0', 0.35, 0);
-	sui_action_element(p, [panw, panh, 0], "kc_panel", sui_noop);
-	sui_style_panel(p, [panw, panh, 0], 7 * sc, 1);
-
-	tab = KC_Header(p, panw, pad, sc);
-	y = p_y + 24 * sc;
-	y0 = y;
-
-	// Columns: movement and menus; saves, the run and turning; tools and game keys.
-	c0 = [p_x + pad, 0, 0];
-	c1 = [p_x + pad + colw + gap, 0, 0];
-	for (i = 0; i < KC_COL1; i = i + 1)
-		y = KC_ColumnRow(i, c0, y, labw, chipw, colw, rh, sc);
-	y = y0;
-	for (i = KC_COL2; i < KC_N; i = i + 1)
-		y = KC_ColumnRow(i, c1 + [colw + gap, 0, 0], y, labw, chipw, colw, rh, sc);
-	y = y0;
-	for (i = KC_COL1; i < KC_COL2; i = i + 1)
-		y = KC_ColumnRow(i, c1, y, labw, chipw, colw, rh, sc);
-	KC_Heading([c1_x, y, 0], colw, "Turning and mouse", sc);
-	y = y + rh;
-	KC_Slider(1, [c1_x, y, 0], labw, colw, rh, sc);
-	y = y + rh;
-	if (cvar_type("cl_yawspeed_ground"))    // an older engine has no such speed
-	{
-		KC_Slider(3, [c1_x, y, 0], labw, colw, rh, sc);
-		y = y + rh;
-	}
-	KC_Slider(2, [c1_x, y, 0], labw, colw, rh, sc);
-
-	y = y0 + 21 * rh + 4 * sc;
-	sui_fill([p_x + pad, y - 2 * sc, 0], [panw - pad * 2, 1, 0], SUI_THEME_EDGE_HI, 0.7, 0);
-	bw = 64 * sc;
-	if (KC_Button("kc_reset", [p_x + pad, y, 0], [bw, rh, 0],
-	              kc_armed ? "sure? click again" : "reset keys",
-	              kc_armed ? SUI_THEME_BAD_BG : SUI_THEME_CHIP,
-	              kc_armed ? SUI_THEME_BAD : SUI_THEME_DIM, sc))
-	{
-		if (kc_armed)
-		{
-			kc_armed = FALSE;
-			KC_Reset();
-		}
-		else
-		{
-			kc_armed = TRUE;
-			kc_armat = cltime;
-		}
-	}
-	sui_tooltip_for("kc_reset", "Every key in this panel back to how it shipped. Asks first.", sc);
-	done = KC_Button("kc_done", [p_x + panw - pad - bw, y, 0], [bw, rh, 0], "done",
-	                 SUI_THEME_SELECTED, SUI_THEME_TEXT, sc);
-	y = y + rh + 6 * sc;
-
-	if (kc_cap_i >= 0)
-	{
-		foot = sprintf("press a key for %s   click it again for Mouse 1   Esc cancels", KC_F(kc_cap_i, 1));
-		footc = SUI_THEME_FOCUS;
-	}
-	else if (kc_status != "" && cltime - kc_statusat < KC_STATUS_T)
-	{
-		foot = kc_status;
-		footc = SUI_THEME_GOOD;
-	}
-	else
-	{
-		foot = "click a key to change it   right-click clears it";
-		footc = SUI_THEME_MUTED;
-	}
-	sui_native_text([p_x + pad, y, 0], foot, 7 * sc, footc, 1);
-
-	sui_end();
-	Font_Reset();
-
-	// After sui_end, as HUD_EditDraw does: closing inside the bracket would drop
-	// the cursor with sui's click-once actions still latched.
-	if (tab >= 0)
-		KC_SetTab(tab);
-	if (done)
-		KC_Close();
+	KC_DrawList(scr);
 };
 
 void(float sc, float lsz, vector scr) KC_HintMeasure =

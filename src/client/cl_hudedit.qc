@@ -2908,7 +2908,7 @@ void() HUD_EditUIProbe =
 		if (!ui_cursor_claims) { print("sui_probe: no cursor panel\n"); return; }
 		sc = stringtokeynum(argv(3));
 		if (sc <= 0) { print("sui_probe: invalid key\n"); return; }
-		took = CL_InputChain(strcmp(argv(2), "down") == 0 ? IE_KEYDOWN : IE_KEYUP, sc, 0, 0);
+		took = CL_InputChain(strcmp(argv(2), "down") == 0 ? IE_KEYDOWN : IE_KEYUP, sc, str2chr(argv(4), 0), 0);
 		print(sprintf("sui_event %s %s took %g\n", argv(2), argv(3), took));
 		return;
 	}

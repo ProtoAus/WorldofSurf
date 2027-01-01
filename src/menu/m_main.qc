@@ -7123,6 +7123,7 @@ void(string page) MSet_OpenRagdoll;
 void() MSet_Leave;
 string(string cmd) MSet_Key;
 void() KC_PadFirstBinds;                // P2689: sh_keycfg.qc
+void() BL_Register;                     // P3072: sh_bindlist.qc
 float(float evtype, float scan, float ch) MSet_Input;
 void() MH_Poll;
 void() MH_Probe;
@@ -9026,6 +9027,7 @@ void() m_init =
 	MSet_PresetRegister();                    // P2726
 	GA_RegisterLevel();                       // Available in Audio before joining a map.
 	Pad_Register();
+	BL_Register();
 	registercvar("ls_wireangle", "0", 32);     // P1453: loading-screen map models, degrees above side on
 	// P1707 (Lex, 22 Nov): a console `map` read no zones on bhop_overthinker (0; the picker's game 7, crc = the lobby's).
 	// Every game this client hosts reads the published copy (sv_zones.qc; sv_phys.c's caps too); dedicated servers --

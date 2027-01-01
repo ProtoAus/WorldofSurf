@@ -52,7 +52,7 @@ string(float s) MSet_Sub =
 string(float s) MSet_Blurb =
 {
 	if (s == MSET_GENERAL) return "Mouse, turning and your player. Hover a setting for details.";
-	if (s == MSET_KEYS) return "Click a key to change it, + to add, right-click to clear. Esc cancels.";
+	if (s == MSET_KEYS) return "Each action has a primary key and two alternates. Changes apply at once.";
 	if (s == MSET_PAD) return sprintf("%s on a button changes it, + adds one, %s clears it. %s / %s change section.", Pad_Label("GP_A"), Pad_Label("GP_X"), Pad_Label("GP_LSHOULDER"), Pad_Label("GP_RSHOULDER"));
 	if (s == MSET_GFX) return "Hover a setting for details. Grey ones say what they need.";
 	if (s == MSET_AUDIO) return "Changes apply at once.";
@@ -734,6 +734,14 @@ void(vector pos, vector size) MSet_Pane =
 	top = 76;
 	if (!mset_searching && MSet_Pages(mset_sec) != "") top = top + MSet_PageStrip([16, top - 4], size_x - 32) + 6;
 	mset_view = [size_x - 32, size_y - top - 12];
+	if (!mset_searching && mset_sec == MSET_KEYS)
+	{
+		mset_contenth = mset_scrolling = mset_stacked = 0;
+		MSet_KeyList([16, top], mset_view);
+		mset_rows = bl_n;
+		sui_pop_frame();
+		return;
+	}
 	// Last frame's height decides the gutter, so a section change settles in one frame.
 	mset_scrolling = (mset_contenth > mset_view_y);
 	mset_w = mset_view_x - (mset_scrolling ? 14 : 0);
@@ -806,6 +814,9 @@ void(vector size) MSet_Draw =
 void() MSet_Probe =
 {
 	print(sprintf("settings: search terms %g focus %g capture %g\n", mset_searching, sui_text_has_focus("set_search"), mset_key_capture));
+	if (bl_open)
+		print(sprintf("settings: keys mode %g slot %g/%g first %g of %g tuning %g", bl_mode, bl_row, bl_col, bl_first, bl_n, bl_tuning),
+		      sprintf(" look %g %g note [%s] number [%s] slots [%s]\n", bl_val[0], bl_val[1], bl_note, bl_text, cvar_string("cl_keyslots")));
 	print(sprintf("settings: page %g of %g, this PC: %s\n", mset_page[mset_sec] + 1, MSet_PageCount(mset_sec), Gfx_ThisPC()));
 	if (mset_sec == MSET_GFX) MSet_GfxProbe(mset_page[MSET_GFX]);
 	if (mset_sec == MSET_GFX) print(sprintf("settings: shader warm-up flags %g local %g\n", cvar_type("r_glsl_warm"), checkbuiltin(localcmd_local)));

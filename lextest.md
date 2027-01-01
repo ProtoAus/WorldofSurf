@@ -4,6 +4,14 @@
 
 - On a lobby with 200 ping or more (the player with 300 who reported it is best): fall, press load at once and keep turning. The view must stay where you turn it and not jump back a moment later. The same with load pressed twice quickly.
 
+## P3072: the key bindings list (2 Jan)
+
+- Press **K** in a map. Is it what you meant: one list, Primary, Alternate 1 and 2? Scroll up at the top for Sensitivity and Turn speed, click the number, type one, Enter, Apply.
+- Bind a key that is already used: it must ask. Cancel and Esc must leave everything as it was.
+- Put a key under Alternate 2 and restart the game: it must still be under Alternate 2.
+- Settings > Key bindings in the title menu is the same list; changes count at once there.
+- With a real mouse: the wheel over the list, a drag of its scroll bar and of a slider. Here they were only sent by the test.
+
 ## P3071: surf_bossfight (2 Jan)
 
 - Join, step into the bed: a fade, a quick fall through about 14 rooms, then the real start. `!r` and do it again. It must never leave you standing in one of the rooms.

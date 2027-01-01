@@ -1,11 +1,11 @@
 // Included by m_settings.qc after the row and search helpers.
 #include "../shared/sh_keycfg.qc"
+#include "../shared/sh_bindlist.qc"
 
 float mset_key_refresh, mset_key_arm, mset_key_until;
-float mset_key_capture, mset_key_slot, mset_key_eat; // action index + 1, slot, captured scan
+float mset_key_capture, mset_key_slot, mset_key_eat; // the Controller page's: action index + 1, slot, captured scan
 float mset_key_result;
-float mset_key_pad;             // P2689: the slot waiting is the Controller page's
-float mset_key_all;             // P2713: both pages list keys and buttons, once one was bound on the other's page
+float mset_key_all;             // P2713: that page lists keys too, once one was bound there
 float mset_last;                // P2713: the last press in Settings, for the Controller page
 float mset_key_page[KC_N];
 string mset_key_status;
@@ -51,6 +51,7 @@ void() KC_Changed =
 
 void() MSet_KeysCancel =
 {
+	BL_Close();
 	mset_key_capture = 0;
 	mset_key_arm = 0;
 	mset_key_until = 0;
@@ -65,10 +66,10 @@ void() MSet_Leave =
 	MSet_Clear();
 };
 
-string(float i, float slot, float pad) MSet_KeyId = { return sprintf("set_%s_%g_%g", pad ? "pad" : "key", i, slot); };
+string(float i, float slot) MSet_KeyId = { return sprintf("set_pad_%g_%g", i, slot); };
 
 // The row's page that shows key `scan`.
-void(float i, float scan, float pad) MSet_KeyShow =
+void(float i, float scan) MSet_KeyShow =
 {
 	local float s, n;
 	local string k;
@@ -76,10 +77,28 @@ void(float i, float scan, float pad) MSet_KeyShow =
 	for (s = 0; s < kc_cnt[i]; s = s + 1)
 	{
 		k = Gfx_Field(kc_keys[i], s, " ");
-		if (!mset_key_all && Pad_Name(k) != pad) continue;
+		if (!mset_key_all && !Pad_Name(k)) continue;
 		if (stringtokeynum(k) == scan) mset_key_page[i] = floor(n / 3) * 3;
 		n = n + 1;
 	}
+};
+
+// P2695: with Steam's desktop layout the stick and the D-pad are both the arrow keys.
+float(float scan) MSet_KeySteam =
+{
+	if (!cvar("in_steamdesktop")) return FALSE;
+	return (scan == K_UPARROW || scan == K_DOWNARROW || scan == K_LEFTARROW || scan == K_RIGHTARROW);
+};
+
+// P3072: the key list's share. What it waits for comes ahead of the search field, the rest after it.
+float(float evtype, float scan, float ch) MSet_ListInput =
+{
+	local float waiting;
+	if (!bl_open) return FALSE;
+	waiting = (bl_mode == BL_CAPTURE);
+	if (!BL_Event(evtype, scan, ch)) return FALSE;
+	if (waiting && !bl_mode && MSet_KeySteam(scan)) BL_Note(sprintf("Bound. The stick sends %s too.", KC_KeyLabel(keynumtostring(scan))));
+	return TRUE;
 };
 
 float(float evtype, float scan, float ch) MSet_Input =
@@ -93,9 +112,13 @@ float(float evtype, float scan, float ch) MSet_Input =
 		if (evtype == IE_KEYUP) mset_key_eat = 0;
 		return TRUE;
 	}
+	if (bl_mode || bl_eat)
+	if (MSet_ListInput(evtype, scan, ch)) return TRUE;
 	clearing = !mset_key_capture;
 	if (clearing)
 	if (MSet_SearchKey(evtype, scan, ch)) return TRUE;
+	if (!bl_mode)
+	if (MSet_ListInput(evtype, scan, ch)) return TRUE;
 	if (evtype != IE_KEYDOWN || !KC_KeyOk(scan)) return FALSE;
 	pad = Pad_Key(scan);
 	if (clearing && !sui_text_focus())
@@ -116,12 +139,12 @@ float(float evtype, float scan, float ch) MSet_Input =
 		mset_key_capture = 0;
 		mset_key_eat = scan;
 		if (scan == K_ESCAPE) return TRUE;
-		if (scan == K_MOUSE1 && !sui_is_hovered(MSet_KeyId(i, slot, mset_key_pad))) return TRUE;
+		if (scan == K_MOUSE1 && !sui_is_hovered(MSet_KeyId(i, slot))) return TRUE;
 	}
 	else
 	{
 		if ((scan != K_MOUSE2 && scan != K_GP_X) || !_hover_action_count) return FALSE;
-		if (strncmp(_hover_actions[0], "set_key_", 8) && strncmp(_hover_actions[0], "set_pad_", 8)) return FALSE;
+		if (strncmp(_hover_actions[0], "set_pad_", 8)) return FALSE;
 		i = stof(Gfx_Field(_hover_actions[0], 2, "_"));
 		slot = stof(Gfx_Field(_hover_actions[0], 3, "_"));
 		if (i < 0 || i >= KC_N) return FALSE;
@@ -139,34 +162,30 @@ float(float evtype, float scan, float ch) MSet_Input =
 	else if (clearing)
 		KC_Clear(i, slot);
 	else
-	{	// P2713: Steam's layout decides whether a controller sends buttons or keys, so either page takes both.
-		// One of the other kind is added: the slot's own stays.
-		if (pad != mset_key_pad)
+	{	// P2713: Steam's layout decides whether a controller sends buttons or keys, so the page takes both.
+		// A key is added: the slot's button stays.
+		if (!pad)
 		{
 			mset_key_all = TRUE;
 			slot = kc_cnt[i];
 		}
 		KC_Assign(i, slot, scan);
-		MSet_KeyShow(i, scan, pad);
-		if (cvar("in_steamdesktop"))    // P2695: Steam's desktop layout: the stick and the D-pad are both the arrow keys
-		if (scan == K_UPARROW || scan == K_DOWNARROW || scan == K_LEFTARROW || scan == K_RIGHTARROW)
-			KC_Say(sprintf("Bound. The stick sends %s too", KC_KeyLabel(keynumtostring(scan))));
+		MSet_KeyShow(i, scan);
+		if (MSet_KeySteam(scan)) KC_Say(sprintf("Bound. The stick sends %s too", KC_KeyLabel(keynumtostring(scan))));
 	}
 	return TRUE;
 };
 
-// Row i's keys, or its controller buttons (pad), or both (mset_key_all), and a + to add one. A slot is the key's place
-// among them all.
-void(float i, float y, float pad) MSet_KeySlots =
+// Row i's controller buttons, its keys too (mset_key_all), and a + to add one. A slot is the button's place among all
+// the action's keys.
+void(float i, float y) MSet_KeySlots =
 {
 	local float s, n, count, first, w, x, waiting, kept, next;
 	local string id, k, text;
 
-	// P2695: an on-screen keyboard needs room to give us the key
-	if (mset_key_capture == i + 1 && !mset_key_pad && checkbuiltin(textfield_active)) textfield_active('0 0 0', '0 0 0');
 	count = 0;
 	for (s = 0; s < kc_cnt[i]; s = s + 1)
-		if (mset_key_all || Pad_Name(Gfx_Field(kc_keys[i], s, " ")) == pad) count = count + 1;
+		if (mset_key_all || Pad_Name(Gfx_Field(kc_keys[i], s, " "))) count = count + 1;
 	first = (mset_key_page[i] <= count) ? mset_key_page[i] : 0;
 	x = mset_cx;
 	w = min(130, floor((mset_cw - 12 - ((count >= 3) ? 48 : 0)) / 3));
@@ -174,14 +193,14 @@ void(float i, float y, float pad) MSet_KeySlots =
 	for (s = 0; s <= kc_cnt[i]; s = s + 1)
 	{
 		k = Gfx_Field(kc_keys[i], s, " ");
-		if (k != "" && !mset_key_all && Pad_Name(k) != pad) continue;
+		if (k != "" && !mset_key_all && !Pad_Name(k)) continue;
 		n = n + 1;
 		if (n < first || n >= first + 3) continue;
-		id = MSet_KeyId(i, s, pad);
-		waiting = (mset_key_capture == i + 1 && mset_key_slot == s && mset_key_pad == pad);
+		id = MSet_KeyId(i, s);
+		waiting = (mset_key_capture == i + 1 && mset_key_slot == s);
 		kept = FALSE;
 		if (k != "") kept = KC_IsKept(stringtokeynum(k));
-		text = waiting ? (pad ? "Press button" : "Press key") : ((k == "") ? "+" : KC_KeyLabel(k));
+		text = waiting ? "Press button" : ((k == "") ? "+" : KC_KeyLabel(k));
 		if (UK_ButtonEx(id, [x, y], [w, MSET_CH], text, 14, UK_PLAIN, !kept, waiting))
 		{
 			MSet_Blur();
@@ -189,34 +208,52 @@ void(float i, float y, float pad) MSet_KeySlots =
 			mset_key_until = 0;
 			mset_key_capture = i + 1;
 			mset_key_slot = s;
-			mset_key_pad = pad;
 		}
 		if (!kept && sui_is_hovered(id))
-		{
-			sui_tooltip_for(id, waiting ? "Esc cancels. Click here again for Mouse 1."
-			                            : (pad ? "A to change. X or right-click to clear." : "Click to bind. Right-click to clear."), 2);
-		}
+			sui_tooltip_for(id, waiting ? "Esc cancels. Click here again for Mouse 1." : "A to change. X or right-click to clear.", 2);
 		x = x + w + 6;
 	}
 	if (count >= 3)
 	{
 		next = (first + 3 <= count) ? first + 3 : 0;
-		if (MT_Button(sprintf("set_more%g_%g", pad, i), [x, y], [42, MSET_CH], next ? ">" : "<"))
+		if (MT_Button(sprintf("set_more1_%g", i), [x, y], [42, MSET_CH], next ? ">" : "<"))
 			mset_key_page[i] = next;
 	}
 };
 
-void() MSet_Keys =
-{
-	local float n, i, y, armed;
-	local string label, hint, aliases;
+float() MSet_KeysCan = { return (checkbuiltin(findkeysforcommandex) && checkbuiltin(setkeybind)); };
 
-	if (!checkbuiltin(findkeysforcommandex) || !checkbuiltin(setkeybind))
+// P3072: the page is the key list. It scrolls by whole lines and has its own sliders, so it is not in MSet_Pane's scroll view.
+void(vector pos, vector size) MSet_KeyList =
+{
+	if (!MSet_KeysCan())
 	{
-		MSet_Note("Key editing needs a newer engine.", COL_DIM);
+		sui_text(pos + [4, 12], SZ_LABEL, "Key editing needs a newer engine.", COL_DIM, 1, 0);
 		return;
 	}
-	if (!mset_key_capture && cltime >= mset_key_refresh) KC_Refresh();
+	if (!bl_open) BL_Open(TRUE);
+	bl_ask = TRUE;
+	BL_Draw(pos, size, 2);
+	if (mset_padfocus && bl_element >= 0 && bl_element < _action_elements_index)
+	{
+		deactivate_mouse_cursor();
+		_sui_mouse_move(_action_elements[bl_element].pos + _action_elements[bl_element].size * 0.5, FALSE);
+		mset_padfocus = FALSE;
+	}
+};
+
+// The search results' key rows: the list's slots, and a key another action has is taken without asking.
+void() MSet_Keys =
+{
+	local float n, i, c, y, w, armed;
+	local string label, hint, aliases;
+
+	if (!MSet_KeysCan()) return;
+	if (!bl_open) BL_Open(TRUE);
+	bl_ask = FALSE;
+	bl_tuning = 0;
+	bl_focus = -1;
+	BL_Tick();
 	label = "Restore default keys";
 	hint = "Resets all actions, even hidden ones";
 	if (MSet_Match(label, hint, "reset keyboard bindings"))
@@ -233,22 +270,27 @@ void() MSet_Keys =
 			{
 				mset_key_arm = 0;
 				mset_key_result = -1;
-				KC_Reset();
+				BL_Defaults();
 			}
 			else mset_key_arm = cltime + 3;
 		}
 	}
-	for (n = 0; n < KC_N; n = n + 1)
+	for (n = 0; n < bl_n; n = n + 1)
 	{
-		i = KC_Order(n);
+		i = bl_rows[n];
+		if (i < 0) continue;
 		label = KC_F(i, 1);
 		hint = strcat(KC_F(i, 5), "  /  ", KC_F(i, 2));
 		aliases = sprintf("keyboard bindings %s %s %s %s %s %s", KC_F(i, 0), KC_F(i, 2), KC_F(i, 3), KC_F(i, 4), KC_F(i, 6), kc_keys[i]);
 		if (i == 5 || i == 40) aliases = strcat(aliases, " crouch");
 		if (!MSet_Match(label, hint, aliases)) continue;
-		if (mset_key_capture == i + 1 && !mset_key_pad) hint = "Press a key or button. Esc cancels";
-		else if (mset_key_result == i && cltime < mset_key_until) hint = mset_key_status;
+		if (bl_row == n && bl_mode == BL_CAPTURE && bl_note == "") hint = "Press a key or button. Esc cancels";
+		else if (bl_row == n && bl_note != "" && cltime - bl_noteat < KC_STATUS_T) hint = bl_note;
 		y = MSet_Row(label, hint);
-		if (y >= 0) MSet_KeySlots(i, y, FALSE);
+		if (y < 0) continue;
+		w = min(130, floor((mset_cw - 12) / 3));
+		sui_action_element([mset_cx, y], [w * 3 + 12, MSET_CH], "bl_list", sui_noop, TRUE);
+		for (c = 0; c < 3; c = c + 1)
+			BL_Slot(i, c, [mset_cx + c * (w + 6), y], [w, MSET_CH], 1);
 	}
 };

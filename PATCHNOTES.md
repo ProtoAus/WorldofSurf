@@ -24,6 +24,12 @@
 ### P3074 Loading a save right after a fail is smooth at high ping
 - At high ping, loading a save right after falling (or loading twice quickly) turned your view back a moment later. Your view now stays where you turn it.
 
+### P3072 Key bindings: one clear list
+- Press K, or open Settings, Key bindings: every action is a line with a primary key and two alternates, in one list with headings. Click a key to change it, right-click to clear it.
+- Scroll up from the top of the list for sensitivity and turn speed. Drag a slider, or click its number and type the value you want.
+- A key that already does something else asks before it moves. With K nothing changes until you press Apply; Cancel or Esc leaves your keys as they were. In Settings each change counts at once.
+- The drawn keyboard is still there, behind the Keyboard button of the K menu. Turn speed on the ground is in Settings, General. Controller buttons stay under Settings, Controller.
+
 ### P3071 surf_bossfight: the bed, the trains and the sky doors work
 - Step into the bed and the map's intro plays: through all its rooms, then onto the real start. Before, you walked across the bed and nothing happened, on joining and after every !r.
 - Press use in the bedroom to switch the intro off, and again to switch it back on. Your choice stays until you rejoin or the map changes.
