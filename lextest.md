@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P3078: eleven maps load again (2 Jan)
+
+- With 0.2.27 on the lobbies, pick bhop_corrida in the Maps list: a lobby goes there and you can play it. Before, that lobby went offline.
+
 ## P3076: the simpler HUD editor (2 Jan)
 
 - Open it: is anything left that you never use, or gone that you miss? The save, video and vote menus cannot be moved any more, since they never show while the editor is open.

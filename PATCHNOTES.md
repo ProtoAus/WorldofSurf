@@ -21,6 +21,10 @@
 
 ## next
 
+### P3078 Eleven maps that would not open load again
+- bhop_corrida, bhop_corrida2, bhop_halloween16, bkz_junglebhop, kz_cg_venice, kz_cnd_flasherhop, smk_trainstation, speedrun_artakey, speedrun_backrooms, speedrun_trasher2 and uss_tubiega_bhop open again, on your PC and in the lobbies.
+- Asking for one of them could take a public lobby offline. It no longer does.
+
 ### P3077 Finer sliders in the key bindings list
 - In the new key bindings list the sensitivity slider goes from 0 to 1 and the turn speed slider from 20 to 420, so a small move is a small change. Click the number to type a value outside that.
 
