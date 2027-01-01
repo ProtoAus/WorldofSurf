@@ -10,6 +10,9 @@ Download it from [proto.bar/worldofsurf](https://proto.bar/worldofsurf/) (Window
 and Linux as a beta). You need Momentum Mod and Counter-Strike: Source installed
 through Steam.
 
+For help practising a hard gap, choose **Compare** on a recording and turn on
+[Surf Adviser](tools/SURF-ADVISER.md) in the Comparison HUD settings.
+
 ## Build
 
 Linux:

@@ -21,6 +21,11 @@
 
 ## next
 
+### P3067 Surf Adviser: one tip after each ramp, for the hardest maps
+- New and off by default: tick Line on good runs of the same route, choose Compare on one and turn on Surf Adviser in the Comparison HUD settings. After each ramp you get one tip on what cost you most.
+- It looks at your entry speed, air gain, boarding, ride, exit angle and ducking, and says how high or low you will reach the next ramp. With four or more runs it goes by what they have in common.
+- It is made for hard bonuses where all good runs look alike, such as surf_medley_fix bonus 4. On easier maps a tip may only be another player's way of riding the ramp.
+
 ### P3066 Runs continued from a save keep their replay
 - Load a save after a map change, a restart or another run and finish: your time now has its replay on the website and is checked like any other. Before, the time counted but often had nothing to watch.
 

@@ -1,5 +1,12 @@
 # lextest.md — things waiting on a human
 
+## P3067: Surf Adviser in the Comparison window (1 Jan)
+
+- On **surf_hades2, Bonus 4** (not stage 4), click **Compare** on a playable same-port run and turn on **Surf Adviser** in Comparison. Make one clean attempt, then deliberately leave a ramp flatter. Does the tip arrive after the ramp, remain readable after a miss, and suggest a useful change? `compare adviser` should show both exits. A new attempt must not inherit the old tip.
+- On **surf_medley_fix, Bonus 4** (five KSF finishes online; surf_medley has too few) tick Line on at least four finishes, click Compare on one and fail a few times on purpose: leave a ramp too low, board late, stay ducked. Does the tip name what you did? Does "low next ramp" match where you hit or missed?
+- If available, tick more compatible completions. Check the **Adviser table** for ranges and readability at your usual HUD scale. Check `compare adviser history` after four visits to that ramp. A stage restart should count a new exit but not duplicate it every frame.
+- On a simple standing transfer try **Adviser gap preview**. Compare the predicted coast or arc with actual contact, watch for stutter and note false hits or misses. Try a trigger-assisted or ducked transfer as a negative control. Check that disabling Adviser restores the old layout. See `tools/SURF-ADVISER.md` for bounds.
+
 ## P3066: replays of runs continued from a save (31 Dec, once the lobbies have it)
 
 - On a lobby: start a run, save, start another run, load the save and finish. The time on the website must have its replay. The same with a map change between saving and loading.

@@ -289,6 +289,7 @@ client/cl_history.qc
 client/cl_raceghost.qc
 // Patch 779: the Comparison window.  After cl_raceghost.qc (its line choice and
 // clock) and cl_timer.qc; cl_board.qc and cl_timer.qc prototype its two hooks.
+client/cl_adviser.qc
 client/cl_compare.qc
 client/cl_portal.qc
 client/cl_portalgun.qc

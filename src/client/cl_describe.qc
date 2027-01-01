@@ -81,7 +81,10 @@ void() Describe_Client =
 	cvar_setdescription("hud_compare_speed_range", "Speed difference that fills the speed bar, in units per second.");
 	cvar_setdescription("hud_compare_energy_range", "Energy difference that fills the energy bar.");
 	cvar_setdescription("hud_compare_time_range", "Time difference that fills the time bar, in seconds.");
-	cvar_setdescription("compare", "Debug: print how your run compares to the run you are racing.");
+	cvar_setdescription("hud_compare_adviser", "Show a practice tip after a matched ramp in Comparison. 0 off, 1 on.");
+	cvar_setdescription("hud_compare_report", "Surf Adviser: show a per-ramp table instead of the short summary. 0 off, 1 on.");
+	cvar_setdescription("hud_compare_gap", "Surf Adviser: preview three possible air paths to the next board. Estimate only. 0 off, 1 on.");
+	cvar_setdescription("compare", "Print the run comparison. compare adviser: recent ramps. Add history for trends, or two Line numbers to compare recordings.");
 	cvar_setdescription("crash_ack", "Internal: the lobby uses it to confirm it received part of a crash report.");
 	cvar_setdescription("crash_send", "Open the crash report box for the last crash; press F6 to send it.");
 	cvar_setdescription("vbsp_emit", "Draw map effects like dust, fire and smoke. 0 off, 1 on.");

@@ -575,6 +575,12 @@ string(string id, float row) HE_OptDef =
 		                     "|At each checkpoint and stage: your time, speed and energy over theirs, and the difference.";
 		if (row == 4) return "hud_compare_segs|Segments|t||"
 		                     "|At the end of each Segments row: your energy over theirs at that point, and the difference.";
+		if (row == 5) return "hud_compare_adviser|Surf Adviser|t||"
+		                     "|Compare a recording. Tick more Lines for ranges. Type compare adviser for ride details or compare adviser history for your trends.";
+		if (row == 6) return "hud_compare_gap|Adviser gap preview|t||"
+		                     "|Test three air paths against the map on leaving a ramp. Estimates only. Requires Surf Adviser and a matching next ramp.";
+		if (row == 7) return "hud_compare_report|Adviser table|t||"
+		                     "|Replace the short summary with a breakdown of the last ramp and the reference or range of finishes.";
 		return "";
 	}
 
@@ -2438,7 +2444,7 @@ void() HE_ResetAll =
 	localcmd("seta hud_lines_order 4\nseta hud_linegraph_plots 3\n");
 	localcmd("seta hud_lines_demo -1\nseta hud_lines_demo_far -1\n");      // Patch 745
 	localcmd("seta hud_watch_path_fails 0\nseta hud_watch_skipfail 1\n");   // Patch 778
-	localcmd("seta hud_compare_splits 1\nseta hud_compare_segs 1\n");
+	localcmd("seta hud_compare_splits 1\nseta hud_compare_segs 1\nseta hud_compare_adviser 0\nseta hud_compare_gap 0\nseta hud_compare_report 0\n");
 	localcmd("seta hud_compare_graph 1\nseta hud_compare_sync 1\nseta hud_compare_point 1\n");
 	localcmd("seta hud_compare_speed_range 500\nseta hud_compare_energy_range 500\nseta hud_compare_time_range 2\n");
 	localcmd("seta hud_ghost 3\nseta hud_ghost_sync 0\nseta hud_ghost_pb 1\nseta hud_ghost_lines 1\n"

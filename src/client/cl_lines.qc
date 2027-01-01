@@ -138,6 +138,15 @@ float  *ln_brk;                 // 1: no segment from the previous point (a tele
 float  *ln_gain;
 float  *ln_vz;                  // Patch 452: the third term of the energy
 float  *ln_q;                   // Patch 453: air-control grade, -1 = no answer
+// The quality colour clips rate errors and loses the turn direction. Keep the
+// model target in tenths of a degree/s and the two low bits for sidemove
+// (0 unavailable/neutral, 1 left, 2 right). No change to the replay format.
+float *ln_coach;
+float ln_ideal, ln_side;
+// Latest live leave only. The gap preview needs direction, not just speed;
+// don't allocate another vector per event for all 71 lines.
+vector ln_lastvel[LN_SLOTS];
+float ln_lastleave[LN_SLOTS], ln_coachrev;
 float  *ln_pose;                // Patch 749: the view's yaw, + LN_POSE_DUCK if ducked (the race ghost)
 vector *ln_col;                // the colour, redone when the range or mode moves
 float  *ln_cerr;                // per chunk and level 1..LN_LEVELS: the error, units
@@ -693,6 +702,7 @@ void() Line_Alloc =
 	// wrong exactly where a surf line is interesting.
 	ln_vz   = memalloc(sizeof(float) * LN_TOTAL);
 	ln_q    = memalloc(sizeof(float) * LN_TOTAL);
+	ln_coach = memalloc(sizeof(float) * LN_TOTAL);
 	ln_pose = memalloc(sizeof(float) * LN_TOTAL);      // Patch 749: +4.8 MiB
 	ln_col  = memalloc(sizeof(vector) * LN_TOTAL);
 	ln_cerr = memalloc(sizeof(float) * LN_TOTAL / LN_CHUNK * LN_LEVELS);
@@ -905,6 +915,8 @@ void(float s) Line_Clear =
 {
 	if (ln_owner[s] != "") strunzone(ln_owner[s]);
 	ln_owner[s] = "";
+	if (!LN_TRAIL(s) && ln_on[s]) ln_coachrev = ln_coachrev + 1;
+	ln_lastleave[s] = -1;
 	ln_on[s] = FALSE;
 	ln_n[s]  = 0;
 	ln_endn[s] = 0;
@@ -1331,6 +1343,11 @@ void(float s, float k, float sub, float t, vector o, vector v, float si, float t
 	ln_eh[b + n]  = ln_evpre ? ln_evpre_z : o_z;
 	ln_eb2[b + n] = ln_evpre ? ln_evpost2 : -1;
 	ln_ei[b + n]  = si;
+	if (LN_TRAIL(s) && k == LN_E_LEAVE && sub == SEG_RAMP * 4 + SEG_AIR)
+	{
+		ln_lastleave[s] = si;
+		ln_lastvel[s] = v;
+	}
 	ln_ec[b + n]  = tc;
 	ln_evn[s] = n + 1;
 	// Kept in time order, which Line_EvFind searches by: a ramp leave is stamped
@@ -1416,6 +1433,7 @@ void(float s, vector o, float spd, float vz, float q, float t, float brk, float 
 			ln_spd[b + i] = ln_spd[j];
 			ln_vz[b + i]  = ln_vz[j];
 			ln_q[b + i]   = ln_q[j];
+			ln_coach[b + i] = ln_coach[j];
 			ln_pose[b + i] = ln_pose[j];
 			ln_t[b + i]   = ln_t[j];
 			if (s == 0 || LN_TRAIL(s))
@@ -1437,6 +1455,7 @@ void(float s, vector o, float spd, float vz, float q, float t, float brk, float 
 	ln_spd[b + n] = spd;
 	ln_vz[b + n]  = vz;
 	ln_q[b + n]   = q;
+	ln_coach[b + n] = floor(ln_ideal * 10 + 0.5) * 4 + (ln_side < 0 ? 1 : (ln_side > 0 ? 2 : 0));
 	ln_pose[b + n] = pose;
 	ln_t[b + n]   = t;
 	if (LN_TRAIL(s))
@@ -1542,6 +1561,7 @@ float(float s, vector v, float fl, float t, vector aux) Line_Grade =
 		else
 			ideal = Strafe_IdealTurn(speed, gain, tick);
 	}
+	if (ideal > 0 && ideal < 100000) ln_ideal = ideal;
 	return Strafe_Quality(turn, ideal, cscale, ln_mv_aircap);
 };
 
@@ -1731,8 +1751,12 @@ void(float s, vector o, vector v, float fl, float t, float brk, float stitch,
 		ln_rlast[s] = t - 999;
 		ln_pt[s] = t;              // no turn grade across a discontinuity
 	}
+	ln_ideal = 0;
 	q = Line_Grade(s, v, fl, t, aux);
 	k = Line_Contact(s, v, fl, t);
+	// A held gap and an imported plane-less contact have no ramp target.
+	if (k == SEG_RAMP && (!(fl & WT_F_RAMP) || aux_y < 0.05 || aux_y > PM_STANDABLE || !aux_z))
+		ln_ideal = 0;
 	if (k == SEG_NONE && ln_pkind[s] != SEG_NONE)
 		ln_gsince[s] = t;               // this ground phase began here
 
@@ -1893,6 +1917,7 @@ void(float s, vector o, vector v, float fl, float t, float brk, float stitch,
 	if (!(r >= 0 && r < 360))
 		r = 0;
 	Line_Add(s, o, vlen([v_x, v_y, 0]), v_z, q, t, brk, r + ((fl & WT_F_DUCKED) ? LN_POSE_DUCK : 0));
+	ln_side = 0;                    // restored trails don't contain the original command axes
 };
 
 /*

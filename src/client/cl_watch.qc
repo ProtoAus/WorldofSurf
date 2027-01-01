@@ -3762,6 +3762,108 @@ float  wt_lj_hdr;               // still in the header
 float wt_lj_graphgravity;
 float  wt_lj_tick, wt_lj_mtick, wt_lj_fleg, wt_lj_seg;
 float  wt_lj_track;             // Patch 622: the file's `track`, for Line_Leg
+// A viewable line need not be a usable coaching reference. Keep the file's
+// identity, not the map that happened to be open when its download finished.
+string wt_lj_map[LN_SLOTS];
+float wt_lj_suspect[LN_SLOTS];
+// Statistics require a completed, identifiable file. These gates never change
+// whether one can watch, draw or race a recording. No player identity needed.
+string wt_ad_id[LN_SLOTS], wt_ad_group[LN_SLOTS];
+float wt_ad_finish[LN_SLOTS], wt_ad_revision;
+float wt_ad_source, wt_ad_started, wt_ad_rows, wt_ad_ended, wt_ad_bad, wt_ad_moves, wt_ad_fields, wt_ad_scanned;
+
+void(float s) Watch_AdviserOpen =
+{
+	if (wt_ad_id[s] != "") strunzone(wt_ad_id[s]);
+	if (wt_ad_group[s] != "") strunzone(wt_ad_group[s]);
+	wt_ad_id[s] = wt_ad_group[s] = "";
+	wt_ad_finish[s] = wt_ad_source = wt_ad_started = wt_ad_rows = wt_ad_ended = 0;
+	wt_ad_bad = wt_ad_moves = wt_ad_fields = wt_ad_scanned = 0;
+};
+
+void(float s, string line) Watch_AdviserHeader =
+{
+	local string id, group, key;
+	key = argv(0);
+	id = group = "";
+	if (key == "leg" && argv(1) != "") wt_ad_fields |= 1;
+	if (key == "track" && argv(1) != "") wt_ad_fields |= 2;
+	if (key == "startseg" && argv(1) != "") wt_ad_fields |= 4;
+	// A lobby run whose client answered (TF_NONCE) is the best evidence there is;
+	// neither bit says that a run was helped, cut or continued from a save.
+	if (key == "flags" && argv(1) != "")
+	if (!(stof(argv(1)) - (stof(argv(1)) & (TF_NONCE | TF_MULTISESSION)))) wt_ad_fields |= 8;
+	if (key == "runid" && strlen(argv(1)) >= 8) id = argv(1);
+	if (key == "mapcrc" && argv(1) != "") group = strcat("WOS:", argv(1));
+	if (key == "pmpin" && wt_ad_group[s] != "") group = strcat(wt_ad_group[s], ":", line);
+	if (key == "foreign")
+	{
+		wt_ad_source = (argv(1) == "momentum") ? 1 : (argv(1) == "ksf" ? 2 : -1);
+		if (wt_ad_source == 2 && strlen(argv(2)) == 64)
+		{
+			id = strtolower(argv(2));
+			wt_ad_fields |= 16;
+		}
+	}
+	if (key == "moves" && (argv(1) == "wishvel" || argv(1) == "buttons" || argv(1) == "keys" || argv(1) == "recorded"))
+		wt_ad_moves = TRUE;
+	if (wt_ad_source == 1)
+	{
+		// Older importers kept a 39-character build tag. Match that tag
+		// verbatim, never infer a missing digit or pool with a full digest.
+		if (key == "mapbuild" && argv(2) == "ok" && (strlen(argv(1)) == 39 || strlen(argv(1)) == 40))
+			group = strcat("MOM:", strtolower(argv(1)));
+		if (key == "momdemo" && strlen(argv(1)) == 40)
+		{
+			id = strtolower(argv(1));
+			wt_ad_fields |= 16;
+		}
+	}
+	if (wt_ad_source == 2 && key == "ksfdemo" && argv(4) != "")
+		group = strcat("KSF:", argv(4)); // style known, BSP build unknown
+	if (id != "")
+	{
+		if (wt_ad_id[s] != "") strunzone(wt_ad_id[s]);
+		wt_ad_id[s] = strzone(id);
+	}
+	if (group != "")
+	{
+		if (wt_ad_group[s] != "") strunzone(wt_ad_group[s]);
+		wt_ad_group[s] = strzone(group);
+	}
+};
+
+void(string line) Watch_AdviserTrailer =
+{
+	local float n;
+	n = tokenize(line);
+	if (argv(0) == "abandon" || argv(0) == "restart" || argv(0) == "resume") wt_ad_bad = TRUE;
+	if (argv(0) != "end") return;
+	if (wt_ad_ended || n < 5 || stof(argv(1)) <= 0 || stof(argv(2)) != wt_ad_rows) wt_ad_bad = TRUE;
+	wt_ad_ended = TRUE;
+};
+
+// Count exactly one complete file pass. A stage cut from its parent run can
+// stop point construction long before the trailer read in the window scan.
+void(string line, float c) Watch_AdviserRecord =
+{
+	if (wt_ad_scanned) return;
+	if (c == 45 || (c >= 48 && c <= 57))
+	{
+		wt_ad_rows = wt_ad_rows + 1;
+		if (wt_ad_ended) wt_ad_bad = TRUE;
+	}
+	else if (c == 101 || c == 97 || c == 114) Watch_AdviserTrailer(line);
+};
+
+void(float s) Watch_AdviserClose =
+{
+	if (wt_ad_source < 0 || wt_ad_bad || !wt_ad_started || !wt_ad_ended || wt_ad_rows < 2) return;
+	if (wt_ad_fields != (wt_ad_source ? 31 : 15)) return;
+	if (wt_ad_id[s] == "" || wt_ad_group[s] == "" || wt_lj_suspect[s]) return;
+	wt_ad_finish[s] = TRUE;
+	wt_ad_revision = wt_ad_revision + 1;
+};
 float  wt_lj_wseg, wt_lj_wdur, wt_lj_pa, wt_lj_pb, wt_lj_sa, wt_lj_sb, wt_lj_end;
 float  wt_lj_ss;                // Patch 778: the leg's last `stagestart`/`restart` tick, -1 none
 float  wt_lj_ta, wt_lj_tb;      // the window, run seconds
@@ -3935,6 +4037,10 @@ float(float slot, string path, float leg) Watch_LineJobStart =
 	if (wt_lj_fh < 0)
 		return FALSE;
 	wt_lj_slot  = slot;
+	Watch_AdviserOpen(slot);
+	if (wt_lj_map[slot] != "") strunzone(wt_lj_map[slot]);
+	wt_lj_map[slot] = "";
+	wt_lj_suspect[slot] = FALSE;
 	wt_lj_leg   = leg;
 	wt_lj_phase = 1;
 	wt_lj_hdr   = TRUE;
@@ -3989,6 +4095,7 @@ float() Watch_LineJobStep =
 					Watch_LineJobStop();
 					return -1;
 				}
+				wt_ad_scanned = TRUE;
 				fseek(wt_lj_fh, 0);
 				wt_lj_hdr = TRUE;
 				return 0;
@@ -3996,6 +4103,7 @@ float() Watch_LineJobStep =
 			Line_End(wt_lj_slot);
 			Line_Range(wt_lj_slot, wt_lj_ta, wt_lj_tb, wt_lj_ta);
 			Line_Leg(wt_lj_slot, wt_lj_track, (wt_lj_leg > 0) ? wt_lj_leg : wt_lj_fleg);
+			if (ln_on[wt_lj_slot]) Watch_AdviserClose(wt_lj_slot);
 			Watch_LineJobStop();
 			return ln_on[wt_lj_slot] ? 1 : -1;
 		}
@@ -4006,6 +4114,7 @@ float() Watch_LineJobStep =
 			if (substring(s, 0, 5) == "begin")
 			{
 				wt_lj_hdr = FALSE;
+				wt_ad_started = TRUE;
 				// No stage asked for, or the file is that stage's own: no pass one
 				// -- unless its contact is to be inferred, which wants every fall
 				// in the file first (the replay's Watch_InferLines reads them all).
@@ -4026,10 +4135,19 @@ float() Watch_LineJobStep =
 			else if (wt_lj_phase == 1)
 			{
 				n = tokenize(s);
+				Watch_AdviserHeader(wt_lj_slot, s);
 				if (argv(0) == "tickrate")  wt_lj_tick = stof(argv(1));
 				if (argv(0) == "movetickrate") wt_lj_mtick = stof(argv(1));
 				if (argv(0) == "leg")       wt_lj_fleg = stof(argv(1));
 				if (argv(0) == "track")     wt_lj_track = stof(argv(1));
+				if (argv(0) == "map" && n >= 2)
+				{
+					if (wt_lj_map[wt_lj_slot] != "") strunzone(wt_lj_map[wt_lj_slot]);
+					wt_lj_map[wt_lj_slot] = strzone(argv(1));
+				}
+				if (argv(0) == "mapbuild" && argv(2) == "other") wt_lj_suspect[wt_lj_slot] = TRUE;
+				if (argv(0) == "momquality" && (stof(argv(1)) > 1.05 || stof(argv(3)) > 0))
+					wt_lj_suspect[wt_lj_slot] = TRUE;
 				if (argv(0) == "startseg")  wt_lj_seg  = stof(argv(1));
 				if (argv(0) == "pmpin") wt_lj_graphgravity = Line_HeaderGravity(s);
 				if (argv(0) == "owner") Line_Owner(wt_lj_slot, UI_OwnerLine(s));
@@ -4046,6 +4164,7 @@ float() Watch_LineJobStep =
 			continue;
 		}
 
+		Watch_AdviserRecord(s, c);
 		if (wt_lj_phase == 1)
 		{
 			if (c == 45 || (c >= 48 && c <= 57))
@@ -4134,6 +4253,7 @@ float() Watch_LineJobStep =
 		if (c != 45 && (c < 48 || c > 57))
 		{
 			k = Watch_RecordBits(s);
+			if (k & WTR_STITCH) wt_ad_bad = TRUE;
 			if (k & WTR_FORCE) wt_lj_frc  = TRUE;
 			if (k & WTR_VETO)  wt_lj_veto = TRUE;
 			if (k & WTR_RIDE)  wt_lj_ride = (k & WTR_RIDEON) ? TRUE : FALSE;
@@ -4207,8 +4327,14 @@ float() Watch_LineJobStep =
 		                   stof(argv(WT_C_MOVE + 1)));
 		if (ln_xon[wt_lj_slot])
 			Line_Plane(wt_lj_slot, nrm, fl & WT_F_DUCKED);
+		if (n > WT_C_MOVE + 1 && (!wt_lj_fgn || wt_ad_moves)) ln_side = stof(argv(WT_C_MOVE + 1));
 		Line_Point(wt_lj_slot, o, v, fl, t, brk, wt_lj_stitch,
 		           [stof(argv(WT_C_YAW)), nrm_z, wsh * nrm]);
+		// push, speed warp or active moving carrier. A valid replay path,
+		// but neither a free-air strafe nor a static-world gap prediction.
+		if (wt_lj_veto || wt_lj_ride)
+		if (ln_step[wt_lj_slot] == 1 && ln_n[wt_lj_slot] > 0)
+			ln_coach[LN_B(wt_lj_slot) + ln_n[wt_lj_slot] - 1] = -1;
 		wt_lj_c  = wt_lj_c + 1;
 		wt_lj_pt = t;
 		wt_lj_po = o;

@@ -53,12 +53,16 @@ void() Cmp_RegisterCvars =
 	registercvar("hud_compare_speed_range",  "500", CVAR_ARCHIVE);
 	registercvar("hud_compare_energy_range", "500", CVAR_ARCHIVE);
 	registercvar("hud_compare_time_range",   "2",   CVAR_ARCHIVE);
+	registercvar("hud_compare_adviser", "0", CVAR_ARCHIVE);
+	registercvar("hud_compare_gap", "0", CVAR_ARCHIVE);
+	registercvar("hud_compare_report", "0", CVAR_ARCHIVE);
 	registercommand("compare");
 	Cmp_ResetReference();
 };
 
 void() Cmp_ResetReference =
 {
+	Adv_Clear();
 	rg_cmpslot = cmp_lslot = cmp_cur = cmp_spfrom = -1;
 	cmp_spat = cmp_sgat = cmp_sppend = 0;
 };
@@ -627,7 +631,8 @@ void(vector scr) Cmp_Draw =
 	Cmp_SplitTake();
 	sp = (cvar("hud_compare_splits") && cmp_spat > 0);
 	sg = (cvar("hud_compare_segs") && cmp_sgat > 0);
-	if (!live && !sp && !sg && sb_cmp < 0)
+	Adv_Update();
+	if (!live && !sp && !sg && sb_cmp < 0 && adv_tip == "")
 		return;
 
 	sz = HUD_Size("hud_compare_size", 8 * ui_cv_scale);
@@ -638,6 +643,7 @@ void(vector scr) Cmp_Draw =
 	ctx = Cmp_Ctx();
 	ref = ctx ? cmp_cs : -1;
 	if (ref < 0 && sb_cmp >= 0) ref = LN_BOARDSLOT(sb_cmp);
+	if (ref < 0 && adv_tip != "") ref = adv_r;
 	s = ref >= 0 ? RG_SlotName(ref) : "--";
 	if (strlen(s) > CMP_X5 - 6)         // Patch 789: two cells kept for the picture
 		s = strcat(substring(s, 0, CMP_X5 - 7), "~");
@@ -650,7 +656,13 @@ void(vector scr) Cmp_Draw =
 	}
 	else
 		HUD_Text([p_x, y, 0], strcat("vs ", s), sz, '0.65 0.85 1.00', 1);
-	y = y + lh;
+	y = Adv_Draw(p, y + lh, sz, lh);
+	if (!live && !sp && !sg && adv_tip != "")
+	{
+		Font_Reset();
+		HUD_Rect("compare", p, [sz * CMP_CW * CMP_X5, y - p_y, 0], p);
+		return;
+	}
 	if (!live && !sp && !sg && sb_cmp >= 0)
 	{
 		if (sb_ln_st[sb_cmp] == SBL_FAIL) status = "Recording unavailable";
@@ -699,6 +711,11 @@ float(string cmd) Cmp_ConsoleCommand =
 {
 	if (argv(0) != "compare")
 		return FALSE;
+	if (argv(1) == "adviser")
+	{
+		Adv_Console();
+		return TRUE;
+	}
 	if (!Cmp_Live())
 		print(sprintf("compare: no live match (line slot %g, run clock %.3f)\n", rg_cmpslot, rg_now));
 	else

@@ -95,6 +95,7 @@ float  tr_cur_t;
 vector tr_cur_p;
 // Patch 611: the kept frames (Trail_Keep) and which of them a sample takes (Trail_Pair).
 float  *tr_kf;                  // per frame: [command frame, cltime, WT_F_ONGROUND|WT_F_JUMP, yaw]
+float tr_side[TR_RING];         // same paired command, not the keys when the server stat arrives
 vector *tr_kv;                  // ...and [position, velocity, wish]
 float  tr_kept;                 // the newest command frame kept
 float  tr_kfrom;                // frames before this one are not where the server had the body
@@ -314,6 +315,7 @@ void() Trail_Keep =
 	tr_kf[c * 4 + 1] = cltime;
 	tr_kf[c * 4 + 2] = bits;
 	tr_kf[c * 4 + 3] = input_angles_y;
+	tr_side[c] = input_movevalues_y;
 	tr_kv[c * 3]     = o;
 	tr_kv[c * 3 + 1] = v;
 	tr_kv[c * 3 + 2] = Watch_WishOf(input_angles_y, input_movevalues_x, input_movevalues_y);
@@ -424,7 +426,10 @@ float(float f, float t, float riding) Trail_Take =
 	if (tr_catching && tr_rawn >= LN_CAP * 4)
 		Trail_Settle();                     // Trail_Record keeps no more rows to catch up from
 	if (!tr_catching)                       // P1384: else Trail_Catch feeds the recorded row
+	{
+		ln_side = tr_side[c];
 		Line_Point(tr_live, o, v, fl, t, brk, tr_stitch, [yaw, nrm_z, wsh * nrm]);
+	}
 	tr_catchv = v;
 	tr_erefok = HUD_ZeroKnown();            // P1007: what the speedometer measured from
 	tr_eref = HUD_EnergyRef();
