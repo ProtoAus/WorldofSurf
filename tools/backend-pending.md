@@ -1,8 +1,8 @@
 # Backend handoff delivered together — 10 November 2026 UTC
 
-## 2 Jan 2027: LIVE 02:30:05 UTC — 0.2.28 on the lobbies, P3082 to P3084 (Claude Code, kit FTESurf-private/worktrees/rel0228-cc)
+## 2 Jan 2027: LIVE 02:37:47 UTC — 0.2.28 on the lobbies, P3082 to P3084 (Claude Code, kit FTESurf-private/worktrees/rel0228-cc)
 
-The lobbies' qwprogs.dat (sha256 fd72ec50, before it c63b7318) and csprogs.dat (bb00e022, before it 3f43e53b), and the csprogs line in codes.txt. 0.2.28 was public from 02:26 UTC; eleven empty lobbies changed between 02:29:37 and 02:30:05 UTC; lobby 8 had a player on it and follows when they have left. The server program stays 0c8c431a and the HL2 plugin af6d7689. No setting or website change.
+The lobbies' qwprogs.dat (sha256 fd72ec50, before it c63b7318) and csprogs.dat (bb00e022, before it 3f43e53b), and the csprogs line in codes.txt. 0.2.28 was public from 02:26 UTC; eleven empty lobbies changed between 02:29:37 and 02:30:05 UTC, and lobby 8 at 02:37:47 UTC, restarted under its one idle player at the owner's word. The server program stays 0c8c431a and the HL2 plugin af6d7689. No setting or website change.
 - **Way back:** `roll.sh back yes` in that kit puts the two files and the old codes.txt back; then restart the empty lobbies. Never run live. Clients of both versions play on either set.
 
 ## 1 Jan 2027: LIVE 19:51:45 UTC — 0.2.27 on the lobbies, P3071 and P3078 (Claude Code, kit FTESurf-private/worktrees/rel0227-cc)
