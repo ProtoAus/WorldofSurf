@@ -21,6 +21,15 @@
 
 ## next
 
+### P3088 Your exact aim counts
+- Surf moves by exactly where you look. Before, your view was rounded a tiny bit on its way to the server, so every tick in the air came out slightly off.
+
+### P3087 Surf moves like Momentum Mod
+- Surf now matches Momentum Mod almost exactly. Against 618 recorded Momentum runs on 117 maps, 99.6% of all moving ticks are the same; before, it was 17%.
+- Ramp edges and props are hit where Momentum hits them, and you no longer get caught by the lip of a flat ledge you are about to clear.
+- Your times and the boards stay. Bhop, ahop, Trick maps, Battle Surf and everything else move as before.
+- A Surf run you paused before this update cannot be continued. To join Surf lobbies you need this version; the game updates itself.
+
 ## 0.2.28 2027-01-02
 
 ### P3086 See your ball in Battle Surf wherever you look

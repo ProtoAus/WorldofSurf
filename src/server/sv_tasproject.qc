@@ -843,7 +843,7 @@ float(entity e, float s, float last) SV_TASPHarvest =
 		}
 		if (i >= n) { tasp_why = sprintf("the recording has no input for tick %.0f", t + 1); return FALSE; }
 		argc = tokenize(l);
-		if (argc != 12) { tasp_why = sprintf("tick %.0f has a malformed recorded move", t + 1); return FALSE; }
+		if (argc != (sv_finerows ? 13 : 12)) { tasp_why = sprintf("tick %.0f has a malformed recorded move", t + 1); return FALSE; }
 		// Flag8 is another part of one packet, not proof of a fractional move.
 		// The actual native move ordinal must still advance exactly once per row.
 		if (mt >= 0 && stof(argv(2)) != mt + 1) { tasp_why = sprintf("the recorded moves do not line up at tick %.0f", t + 1); return FALSE; }

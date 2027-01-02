@@ -71,7 +71,7 @@ float(entity e, float requireNative) SV_TASIOrdinal =
 			line = bufstr_get(e.rec_rec_buf, i);
 			if (substring(line, 0, 3) != "in ") continue;
 			argc = tokenize_console(line);
-			if (argc != 12) break;
+			if (argc != (sv_finerows ? 13 : 12)) break;     // P3088
 			if (!SV_TASPNum(argv(2), 1, 16777215, TRUE)) break;
 			ordinal = fs_tas_number;
 			if (!ok)

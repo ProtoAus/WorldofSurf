@@ -105,6 +105,17 @@ class Evidence(unittest.TestCase):
             with self.subTest(data=data[-80:]), self.assertRaises(v.Held):
                 self.grade(rec_bytes=data)
 
+    def test_rows_with_the_whole_yaw(self):
+        # P3088: movement 31 ends each row with the yaw the move went by; for a TAS run that is the step's own angle
+        proj = rehash(self.project.replace(b'pmsrcver=11', b'pmsrcver=31'))
+        def rows(last):
+            return b''.join(x.rstrip(b'\n') + last(x.split()) + b'\n' if x.startswith(b'in ') else x
+                            for x in self.rec.replace(b'pmsrcver=11', b'pmsrcver=31').splitlines(keepends=True))
+        self.assertEqual(self.grade(proj, rows(lambda w: b' ' + w[8]))['ticks'], 8)
+        for last in (lambda w: b'', lambda w: b' ' + str(float(w[8]) + .01).encode(), lambda w: b' ' + w[8] + b' 0'):
+            with self.assertRaises(v.Held):
+                self.grade(proj, rows(last))
+
     def test_truncated_input_cannot_zip_to_pass(self):
         row = next(x for x in self.rec.splitlines(keepends=True) if x.startswith(b'in 7 '))
         with self.assertRaises(v.Held):

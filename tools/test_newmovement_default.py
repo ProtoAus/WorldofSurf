@@ -24,7 +24,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 CFG = ROOT / 'ftesurf' / 'cfg'
 #        kind       a map of it                      number  settings
-KINDS = (('Surf',   'surf_ace',                      26, ()),
+KINDS = (('Surf',   'surf_ace',                      31, ()),
          ('bhop',   'bhop_eazy',                     25, ()),
          ('ahop',   'ahop_rainbow',                  27, ()),
          ('Trick',  'surf_trick_compact_b04',        28, ()),

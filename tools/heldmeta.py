@@ -467,7 +467,7 @@ def parse_recording(data):
         elif tag in (b"in", b"fzin"):
             if not rowkinds and floor_seen:
                 key = None
-                if (tag == b"in" and len(tokens) == 12 and
+                if (tag == b"in" and len(tokens) in (12, 13) and
                         all(re.fullmatch(rb"[+-]?[0-9]{1,63}", word) and len(word) < 64
                             for word in tokens[1:3])):
                     key = tuple(map(int, tokens[1:3]))

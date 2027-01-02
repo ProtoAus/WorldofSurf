@@ -3313,7 +3313,8 @@ string(string s) FS_DayWords =
 
 /*
   P3042: which movement a mover number is (engine pmove.h).  Up to 24 the old one, 24 its Surf rules.  25 is the
-  new movement for bhop, 26 for Surf, 27 for ahop, 28 for the Trick maps, 29 for both HL2 profiles, 30 for all others (P3045).  A trial map is 1000 plus the old number (the new one) or
+  new movement for bhop, 26 for Surf, 27 for ahop, 28 for the Trick maps, 29 for both HL2 profiles, 30 for all others (P3045),
+  31 for Surf since P3087.  A trial map is 1000 plus the old number (the new one) or
   2000 plus it (the old).
 */
 float(float v) FS_MoverNew =
@@ -3325,8 +3326,10 @@ float(float v) FS_MoverNew =
 float(float v) FS_MoverSurf =
 {
 	v = v - floor(v / 1000) * 1000;
-	return (v == 24 || v == 26);
+	return (v == 24 || v == 26 || v == 31);
 };
+// P3088: the movement goes by the whole steering angle, and a recording's `in` rows end with it.
+float(float v) FS_MoverExact = { return (v == 31); };
 // P3045: the new ahop's times are a board of their own, everywhere: old and new are never compared.
 float(float v) FS_MoverAhop = { return (v == 27); };
 

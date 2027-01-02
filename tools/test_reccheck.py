@@ -5826,6 +5826,16 @@ def case_input_cadence():
     for v, kind in ((28, "Trick maps"), (29, "HL2"), (30, "all other maps")):
         f, n = run([row.replace("pmsrcver=27", "pmsrcver=%d" % v) for row in v27])
         check(not f and any("cadence COMPLETE" in x for x in n), "the new movement for %s (%d) keeps 17's input clock" % (kind, v))
+    def fine(rows, yaw):
+        """P3088: the file of movement 31, its rows ending with the yaw the move went by."""
+        return [row.replace("pmsrcver=27", "pmsrcver=31") + (" " + yaw if yaw and row.startswith("in ") else "") for row in rows]
+    f, n = run(fine(v27, "0.00123"))
+    check(not f and any("cadence COMPLETE" in x for x in n), "today's Surf (31), with its whole yaws, keeps 17's input clock")
+    faults_with(fine(v27, ""), "'in' takes 12 fields", "a file of movement 31 needs the yaw at the end of each row")
+    faults_with([row + (" 0" if row.startswith("in ") else "") for row in v27], "'in' takes 11 fields", "other movements have no such column")
+    for yaw in ("0.0056", "-0.0056", "90", "nan", "x"):
+        f, n = run(fine(v27, yaw))
+        check(f, "a whole yaw of another step is a fault: %s" % yaw)
     beyond = [row.replace("pmsrcver=27", "pmsrcver=%d" % (int(re.search(r"^PMSRC_LAST = (\d+)", open(RECCHECK, encoding="utf-8").read(), re.M)[1]) + 1)) for row in v27]
     faults_with(beyond, "ABOVE the tick rate", "unknown future mover cannot use the cadence rule")
     # Native exact replay seeds directly and does not compare this pre-input

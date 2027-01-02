@@ -145,11 +145,13 @@ def compare_inputs(project, rec):
     start = project['startat']
     count = 0
     previous = first = None
+    fine = re.search(r'(?:^| )pmsrcver=31(?: |$)', unique_header(rec, 'pmpin')) is not None
     for line in rec.splitlines():
         if not line.startswith(b'in '):
             continue
         w = line.decode('ascii').split()
-        if len(w) != 12:
+        # P3088: a file of movement 31 repeats the yaw at the end; a TAS run's is the step itself
+        if len(w) != (13 if fine else 12) or fine and wire_angle(w[12]) != wire_angle(w[8]):
             raise Held('INPUT_SHAPE')
         mt = int(w[2])  # column 1 is packet ordinal, NOT the mover tick
         if previous is not None and mt != previous + 1:

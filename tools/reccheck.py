@@ -762,6 +762,22 @@ def has_walk_key(tokens):
         return False
 
 
+def has_fine_yaw(tokens):
+    """P3088: the rows of this file end with the yaw the move went by."""
+    try:
+        return file_float(dict(t.split("=", 1) for t in tokens if "=" in t).get("pmsrcver", "")) == PMSRC_EXACT
+    except ValueError:
+        return False
+
+
+def fine_yaw_ok(fine, step):
+    """Whether the yaw of a row's last column is one of the row's 16-bit step: the engine cuts it towards 0 (ANGLE2CODE), and
+    a command without a whole yaw moves by the step's own angle."""
+    if not abs(fine) < 720:
+        return False
+    return (int(fine * (65536 / 360.0)) + 32768 & 65535) - 32768 == step or fine == qc_float(step * (360.0 / 65536))
+
+
 def pin_physics_mode(tokens):
     values = dict(token.split("=", 1) for token in tokens if "=" in token)
     try:
@@ -773,7 +789,8 @@ def pin_physics_mode(tokens):
 # P3042: the engine's PMSRC_TRIAL_BASE (pmove.h).  1000 + n is the new movement on trial (pm_mover_trial), 2000 + n the
 # old one on a map that was on trial.  Such a run never counts, whatever else its file says.
 PMSRC_TRIAL = 1000
-PMSRC_LAST = 30     # the engine's PMSRC_VERSION
+PMSRC_LAST = 31     # the engine's PMSRC_VERSION
+PMSRC_EXACT = 31    # P3088: its moves go by the whole yaw, which its `in` rows end with
 
 
 def trial_fault(r, where, tokens):
@@ -831,7 +848,7 @@ def prove_input_cadence(lines, head):
     pin = pairs(head["pmpin"].split())
     # P2150: mover 19 changes only scaled static props' collision, not the input clock.
     # Movers 20 through 23 change door clearance, 24 changes Surf air movement, not the input clock.
-    # 25 (bhop), 26 (Surf), 27 (ahop), 28 (Trick), 29 (HL2) and 30 (all others) are the new movement (P3042, P3045), stepped by the same clock.
+    # 25 (bhop), 26 (Surf), 27 (ahop), 28 (Trick), 29 (HL2), 30 (all others) and 31 (Surf, P3087) are the new movement (P3042, P3045), stepped by the same clock.
     if pin.get("physmode") != 1 or pin.get("pmsrcver") not in range(17, PMSRC_LAST + 1):
         return None, "requires supported Source pin version 17 to %d" % PMSRC_LAST
     if pin.get("ticrate") != rate:
@@ -1404,6 +1421,7 @@ def _check_rec(r, path, verbose=False, *, data=None):
     # Shape only; the values are the engine's.  Absent is legal and printed.
     pmpin = head.get("pmpin") if ver >= 9 else None
     btmax = 15 if pmpin and has_walk_key(pmpin.split()) else 7      # P3045: 8 is the new ahop's walk key
+    in_cols = 13 if pmpin and has_fine_yaw(pmpin.split()) else 12   # P3088: with the word "in"
     if ver >= 9:
         if pmpin is None:
             r.info["pmpin"] = "absent (physics unknown)"
@@ -1615,6 +1633,7 @@ def _check_rec(r, path, verbose=False, *, data=None):
     in_packets = 0          # distinct packet ordinals
     pose_packet = None      # (session, pk), constant-space pose coverage only
     pose_input = pose_seen = pose_board = pose_sparse = False
+    in_badfine = 0          # P3088: whole yaws that do not belong to their row's step
     in_offgrid = 0          # angles that are not a multiple of the wire quantum
     in_offgrid_ln = None    # v9: first such row, for the fault
     in_badshape = 0         # rows this tool could not parse (reported once)
@@ -1816,11 +1835,11 @@ def _check_rec(r, path, verbose=False, *, data=None):
                     r.fault("line %d: 'fzin' requires format 11" % (lineno + 1))
             spec_pend, spec_next = spec_next, []
             # v9 appends <fl>; <fwd side up> become integers.
-            if ver >= 9 and len(tok) != 12:
+            if ver >= 9 and len(tok) != in_cols:
                 if not in_badshape:
-                    r.fault("line %d: 'in' takes 11 fields "
-                            "(pk mt carry fwd side up pit yaw roll bt fl), has %d"
-                            % (lineno + 1, len(tok) - 1))
+                    r.fault("line %d: 'in' takes %d fields "
+                            "(pk mt carry fwd side up pit yaw roll bt fl%s), has %d"
+                            % (lineno + 1, in_cols - 1, " fine" if in_cols > 12 else "", len(tok) - 1))
                 in_badshape += 1
                 continue
             if ver < 9 and len(tok) != 11:
@@ -1843,6 +1862,7 @@ def _check_rec(r, path, verbose=False, *, data=None):
                     for x in tok[4:7]:
                         int(x)              # <fwd side up> are %d in v9
                     infl = int(tok[11])
+                    fine = qc_float(file_float(tok[12])) if in_cols > 12 else None
             except ValueError:
                 if not in_badshape:
                     r.fault("line %d: 'in' has a non-numeric field%s"
@@ -1997,6 +2017,11 @@ def _check_rec(r, path, verbose=False, *, data=None):
             # engine only ever sets to SHORT2ANGLE(ucmd short) (pr_cmds.c:10522,
             # protocol.h:1496) and no server QC writes, so setpos is no longer a
             # cause.  Worst legal %.4f error over all 65536 shorts: 0.0091 quanta.
+            if ver >= 9 and fine is not None and not fine_yaw_ok(fine, round(ang[1] / (360.0 / 65536.0))):
+                # P3088: the engine does not use such a yaw, so a writer never prints one
+                in_badfine += 1
+                if in_badfine == 1:
+                    r.fault("line %d: the whole yaw %s is not within the step %s of the same row" % (lineno + 1, tok[12], tok[8]))
             for a in ang:
                 q = a / (360.0 / 65536.0)
                 if abs(q - round(q)) > (0.01 if ver >= 9 else 0.02):

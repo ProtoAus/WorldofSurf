@@ -176,10 +176,11 @@ int main(void){
  bombmaps="";svs.name="surf_trick_compact_b04";assert(!SV_OrdinarySurf());checks++;
  svs.name="surf_test";sv_profilekind=1;sv_surf24=SV_OrdinarySurf();assert(SV_SourceVersion()==18);checks++;
  sv_profilekind=PMPROFILE_NONE;strcpy(pms_appliedmode,"bhop");sv_surf24=SV_OrdinarySurf();
- // Patch 3042: 25 is the new movement for bhop, 26 for Surf. Patch 3045: 27 for ahop, 28 for the Trick maps, 29 for HL2, 30 for all others.
+ // Patch 3042: 25 is the new movement for bhop, 26 for Surf. Patch 3045: 27 for ahop, 28 for the Trick maps, 29 for HL2, 30 for all others. Patch 3087: 31 for Surf.
  pin[0]=25;assert(SV_PMSrcVer(pin)==25);checks++;
  pin[0]=26;assert(SV_PMSrcVer(pin)==26);checks++;
- for(int v=25;v<=PMSRC_VERSION;v++){pin[0]=v;assert(SV_PMSrcVer(pin)==v&&PMSRC_IS_NEW(v)&&PMSRC_PLAY(v)==(v==26?24:18));checks++;}
+ pin[0]=31;assert(SV_PMSrcVer(pin)==31);checks++;
+ for(int v=25;v<=PMSRC_VERSION;v++){pin[0]=v;assert(SV_PMSrcVer(pin)==v&&PMSRC_IS_NEW(v)&&PMSRC_PLAY(v)==(v==26||v==31?24:18));checks++;}
  pin[0]=PMSRC_VERSION+1;assert(SV_PMSrcVer(pin)!=PMSRC_VERSION+1);checks++;
  pin[0]=25.5f;assert(SV_PMSrcVer(pin)!=25.5f);checks++;
  pm_physicsmode.ival=PHYSMODE_SOURCE;
@@ -194,10 +195,10 @@ int main(void){
  for(sv_profilekind=PMPROFILE_HL2PRE;sv_profilekind<=PMPROFILE_HL2POST;sv_profilekind++){assert(PICK==29);checks++;}  // both HL2 profiles
  sv_profilekind=PMPROFILE_NONE;
  pm_physicsmode.ival=PHYSMODE_SOURCE+1;assert(PICK==18);pm_physicsmode.ival=PHYSMODE_SOURCE;checks++;
- strcpy(pms_appliedmode,"surf");sv_surf24=SV_OrdinarySurf();assert(PICK==26);checks++;
+ strcpy(pms_appliedmode,"surf");sv_surf24=SV_OrdinarySurf();assert(PICK==31);checks++;
  svs.name="surf_trick_compact_b04";sv_surf24=SV_OrdinarySurf();assert(PICK==28);checks++;     // tricks: a landing of their own
  strcpy(pms_appliedmode,"bhop");assert(PICK==30);strcpy(pms_appliedmode,"surf");bombmaps="surf_trick_compact_b04";assert(PICK==30);bombmaps="";checks++;
- svs.name="surf_test";sv_surf24=SV_OrdinarySurf();assert(PICK==26);checks++;
+ svs.name="surf_test";sv_surf24=SV_OrdinarySurf();assert(PICK==31);checks++;
  // Patch 3054: the older movement is gone. Its numbers, on trial or not, are no movement this engine has.
  for(int v=0;v<=24;v++){pin[0]=v;assert(!SV_PMSrcVer(pin)&&!PMSRC_KNOWN(v));pin[0]=2000+v;assert(!SV_PMSrcVer(pin));checks++;}
  for(int v=25;v<=PMSRC_VERSION;v++){pin[0]=v;assert(SV_PMSrcVer(pin)==v&&PMSRC_KNOWN(v));checks++;}

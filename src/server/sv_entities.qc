@@ -14,6 +14,8 @@
 float input_cmd_kind;
 float input_cmd_sequence_lo;
 float input_cmd_sequence_hi;
+float input_fineyaw;              // P3088: the yaw this command moves by, where input_angles_y is its 16-bit step
+float sv_finerows;                // and the map's movement goes by it (StartFrame)
 __used float input_cmd_msec;     // all six or the engine exports none
 __used float input_cmd_piece_msec;
 __used float input_cmd_offset_msec;

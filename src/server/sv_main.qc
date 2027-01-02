@@ -258,6 +258,7 @@ void() StartFrame =
 	SV_PeFrame();                   // P1238: server frame stalls for prederror reports
 	SV_NoColRestore();              // P1193: entity physics sees the barrier solid
 	SV_TsFrame();                   // P2462: gate re-sends; no command is running
+	sv_finerows = FS_MoverExact(SV_Mover());   // P3088
 	// Armed by worldspawn, so this is the first frame AFTER the entity lump
 	// was built rather than the first frame of any kind -- StartFrame does get
 	// called before the map's entities exist, and reporting there reads zero.

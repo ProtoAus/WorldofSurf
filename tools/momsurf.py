@@ -21,7 +21,7 @@ from momsurf_stats import Report
 
 
 # Pin the SURF settings actually reported by the mover, not just its cfg.
-PROFILE = ('mode 1 src 26 profile 0 grav 800 acc 5 airacc 150 maxair 30 fric 4 stop 75 '
+PROFILE = ('mode 1 src 31 profile 0 grav 800 acc 5 airacc 150 maxair 30 fric 4 stop 75 '
            'maxspd 260 walk 0.52 jump 301.993 tic 0.015 maxvel {cap} hull 62/45 autobunny 1')
 FILES = ('default.fmf', 'fteplug_hl2_amd64.so', 'ftesurf/qwprogs.dat', 'ftesurf/csprogs.dat',
          'ftesurf/cfg/default.cfg')
@@ -59,7 +59,7 @@ def check_run(rep, name, bsp):
 
 
 def profile_for(trial):
-    return PROFILE.replace('src 26 ', 'src 1026 ') if trial else PROFILE
+    return PROFILE.replace('src 31 ', 'src 1026 ') if trial else PROFILE
 
 
 def simulate(server, install, name, folder, cases, curated=True, trial=False, *, chain=False, paired=()):

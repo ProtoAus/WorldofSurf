@@ -348,12 +348,12 @@ float() SV_MsOtherMover =
 // P3046: for a player who hears of it here for the first time: the servers changed over without days of notice.
 string() SV_MsOtherWhy =
 {
-	return FS_MoverNew(ms_mover) ? "it was made with the new player movement, and this server has the old one at the moment"
-	                             : "it was made with the old player movement, and this server has the new one now";
+	return ms_mover > SV_Mover() ? "it was made with the newer player movement, and this server has the older one at the moment"
+	                             : "it was made with the older player movement, and this server has the newer one now";
 };
 string() SV_MsOtherNext =
 {
-	return FS_MoverNew(ms_mover) ? "It is kept until the new one is back, ^5!discard^7 drops it"
+	return ms_mover > SV_Mover() ? "It is kept until the newer one is back, ^5!discard^7 drops it"
 	                             : "Please start again, your finished times stay. ^5!discard^7 removes the paused run";
 };
 
@@ -925,8 +925,8 @@ void(entity e) SV_MsAccept =
 	if (SV_MsOtherMover())              // P3042
 	{
 		sprint(e, PRINT_CHAT, sprintf("^5resume:^7 your paused run cannot go on: %s. %s\n", SV_MsOtherWhy(), SV_MsOtherNext()));
-		SV_MsWhy(e, FS_MoverNew(ms_mover) ? "made with the new movement, this server runs the old one"
-		                                  : "made with the old movement, this server has the new one");
+		SV_MsWhy(e, ms_mover > SV_Mover() ? "made with the newer movement, this server runs the older one"
+		                                  : "made with the older movement, this server has the newer one");
 		return;
 	}
 	// Patch 629: a paused run is offered on the guid, which is not a secret.

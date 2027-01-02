@@ -5980,8 +5980,8 @@ void(entity e, float n) SV_SaveLocLoad =
 	SV_SaveLocEvent(e, SLOP_LOADED, id);
 
 	if (plain)                          // P3042
-		sprint(e, PRINT_HIGH, sprintf("^5save %g^7 -- ^3position and speed only^7: it was made with the %s movement%s\n", n,
-		                              FS_MoverNew(SV_Mover()) ? "old" : "new", plain == 2 ? ". Practice, its run does not go on" : ""));
+		sprint(e, PRINT_HIGH, sprintf("^5save %g^7 -- ^3position and speed only^7: it was made with another version of the movement%s\n", n,
+		                              plain == 2 ? ". Practice, its run does not go on" : ""));
 	else if (e.run_t_state == TS_RUNNING)
 		sprint(e, PRINT_HIGH,
 		       sprintf("^5save %g^7 -- run resumed at ^5%s^7, %g checkpoint(s), segmented run\n",

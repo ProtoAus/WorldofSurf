@@ -9,6 +9,16 @@ patches 1 to 3058 are one commit now. What each one did stays in ENGINE_PATCHES.
 The engine's numbers changed once more an hour after 0.2.24 went public: what the release calls a477aa380 is 9187304fd (tag patch-3061), with the same files. The tag v0.2.24 here
 has one commit more than the release was built from (00fe047c): the new number in ENGINE.txt.
 
+## P3087, P3088 Surf is movement 31 and goes by the whole yaw (2 Jan 2027)
+
+- Surf's number is 31 (`PMSRC_EXACTSURF`), 26 stays bit for bit for its recordings, paused runs and projects. `FS_MoverSurf` is both, `FS_MoverExact` is 31 only.
+- A command has a second yaw, `usercmd_t.fineyaw` (degrees, float). It counts only if it cuts to the command's 16-bit yaw (`PM_CommandYaw`); otherwise the step counts, as ever. The client sends it only to a server whose movement is 31: a bit in clc_move's loss byte says so.
+- A recording with `pmsrcver=31` has one more column at the end of each `in` and `fzin` row: the yaw the move went by, `%.9g`. Nothing else about the format changed, and no other movement has it. Anything that counts columns must accept 12 words for other numbers and 13 for 31.
+- TAS runs go by whole steps: a project holds 16-bit angles. Server and client both drop the fine yaw while the run is a TAS.
+- To measure against Momentum's own recordings: tools/momsurf.py. Never read another game's source for it.
+- make does not see a change in an engine `.inc` file: touch the `.c` that includes it, or the old code is linked.
+- A windowless client (`vid_renderer headless`) predicts nothing, so it can show no prediction error. Use `egl_headless` with Mesa's software driver, and always run a control that must show errors.
+
 ## P3054 The old player movement is gone (31 Dec 2026)
 
 - There is one movement: numbers 25 (bhop), 26 (Surf), 27 (ahop), 28 (Trick), 29 (HL2), 30 (the rest) and 1000 and up for trials. AG

@@ -1,5 +1,12 @@
 # lextest.md — things waiting on a human
 
+## P3087, P3088: Surf closer to Momentum (2 Jan)
+
+- Surf your usual maps for half an hour, ranked. It should feel the same or a little cleaner: no sudden loss of speed at a ramp's edge or a flat lip. Tell me the map and place if a ramp feels worse than before.
+- The same line in Momentum Mod and here: speed at the end of a long ramp should now agree to the unit.
+- A ranked run: it is posted and its replay plays as always.
+- With a high ping: no small corrections on ramps.
+
 ## P3086: Battle Surf, your tossed ball in view (2 Jan)
 
 - Battle Surf: look up, right click, hit the ball by eye. Then the same looking down and straight ahead. It rises and falls at the same place on the screen each time, and flies off without a jump.

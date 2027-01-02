@@ -1,7 +1,7 @@
 """P3045: old and new ahop times are never on one board.
 
 The game's new movement code has a number of its own for ahop, 27, and Lex gave it a fresh leaderboard: the two
-movements do not give the same times.  Surf (26), bhop (25), Trick (28), HL2 (29) and every other kind of play (30) share
+movements do not give the same times.  Surf (26, 31), bhop (25), Trick (28), HL2 (29) and every other kind of play (30) share
 their boards with the movement before them, so nothing here touches those.
 
 WHAT DECIDES is the number a run was made with (`mover=` on the lobby's post, checked against the recording's own

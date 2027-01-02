@@ -60,7 +60,7 @@ class ComparisonTests(unittest.TestCase):
                 out.write_text(text)
                 with self.assertRaises(ValueError):
                     read()
-            out.write_text(head.replace('src 26 ', 'src 1024 ') + row)
+            out.write_text(head.replace('src 31 ', 'src 1024 ') + row)
             with self.assertRaises(ValueError):
                 read()
             with self.assertRaises(ValueError):
@@ -68,7 +68,7 @@ class ComparisonTests(unittest.TestCase):
             log.write_text('pm_mover_trial: runs on this map do not count.\n' + log.read_text())
             with self.assertRaises(ValueError):  # Older trial 1024 is not the ledge trial.
                 momsurf.results(top, 'test', 'surf_test', 1, 3500, trial=True)
-            out.write_text(head.replace('src 26 ', 'src 1026 ') + row)
+            out.write_text(head.replace('src 31 ', 'src 1026 ') + row)
             self.assertIn(1, momsurf.results(top, 'test', 'surf_test', 1, 3500, trial=True))
             out.write_text(head + row)
             with self.assertRaises(ValueError):

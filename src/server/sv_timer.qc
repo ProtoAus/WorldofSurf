@@ -3933,6 +3933,8 @@ string(float ticks) SV_TimerString = { return Time_TickString(ticks, run_t_tick)
 
     in <pk> <mt> <carry> <fwd side up> <pit> <yaw> <roll> <bt>
     in <pk> <mt> <carry> <fwd side up> <pit> <yaw> <roll> <bt> <fl>   (v9)
+    in <pk> <mt> <carry> <fwd side up> <pit> <yaw> <roll> <bt> <fl> <fine>   (P3088, exactly when pmpin has pmsrcver=31:
+                            the yaw the move went by, %.9g, of which <yaw> is the 16-bit step; fzin has it too)
                             v9: <carry> %.9g; <fwd side up> integers; the angles
                             are input_angles, the usercmd the mover reads
                             (pmove.c:1457), where v6-v8 wrote .v_angle, which
@@ -18329,6 +18331,8 @@ void(entity e) SV_TimerInFrame =
 	                     e.movement_x, e.movement_y, e.movement_z),
 	             sprintf("%.4f %.4f %.4f %d %d",
 	                     input_angles_x, input_angles_y, input_angles_z, bt, fl));
+	if (sv_finerows)
+		row = strcat(row, sprintf(" %.9g", input_fineyaw));     // P3088
 	if (e.run_t_frzon)
 		row = strcat("fz", row);
 	SV_RecPut(e, row);
