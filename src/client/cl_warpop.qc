@@ -30,6 +30,7 @@ float predinput_carry;          // P2973: the unfinished tick this piece starts 
 float predinput_noclipspeed;     // P2241: target speed of this smooth noclip command, 0 leaves it alone
 #define WOP_BUTTON_NCSMOOTH 32  // native BUTTON_NOCLIP_SMOOTH (pmove.h)
 float(float seq) Noclip_PredTarget;
+void(float a) Noclip_AckCheck;          // P3085
 float() Timer_ResumeBusy;               // cl_resume.qc
 void(float seq, float offset) Battle_PreMove;      // cl_battle.qc
 void(float seq) Battle_PostMove;
@@ -115,6 +116,9 @@ float  *wop_blind;              // Patch 759: WOPB_* -- sent unpredicted
 float  *wop_cap;                // P1547: a WOP_SAVE's row has been taken at its command (WarpOp_Apply)
 float  *wop_svhold;             // P3080: a WOP_SAVE pressed under a hold, and the held row's speed
 vector *wop_svvel;
+float  *wop_clean;              // P3084: a reset that restarts no stage: the lobby clears the map's name and contexts
+float  wop_markseq, wop_markclear;      // P3084: the command a start mark was asked for on (0 none), and that it was `clear`
+vector wop_markold, wop_markorg;        // the published reset then, and the body
 float  *wop_try;                // P3081: how often this op was sent again (WarpOp_Lost)
 float  *wop_ok;                 // ...it ran, or is not to be judged
 float  *wop_gone;               // ...found lost, to be sent again
@@ -216,6 +220,7 @@ float(float rwgo) WarpOp_AbleEx =
 		wop_svhold = memalloc(sizeof(float) * WOP_RING);
 		wop_svvel  = memalloc(sizeof(vector) * WOP_RING);
 		wop_try    = memalloc(sizeof(float) * WOP_RING);
+		wop_clean  = memalloc(sizeof(float) * WOP_RING);
 		wop_ok     = memalloc(sizeof(float) * WOP_RING);
 		wop_gone   = memalloc(sizeof(float) * WOP_RING);
 		wop_idx    = memalloc(sizeof(float) * WOP_RING);
@@ -459,7 +464,7 @@ float(float op, vector org, vector vel, vector ang, float duck) WarpOp_Queue =
 	wop_blind[i] = FALSE;
 	wop_clk[i]  = -1;
 	wop_car[i]  = -1;
-	wop_try[i]  = 0;
+	wop_try[i]  = wop_clean[i] = 0;
 	wop_ok[i]   = wop_gone[i] = FALSE;
 	wop_idx[i]  = -1;
 	wop_slot = i;
@@ -1016,6 +1021,29 @@ float() WarpOp_DestMayFlip =
 	return FALSE;
 };
 
+// P3084: a start mark asked for and not yet seen in the published reset: `startpos` and a reset a moment later landed
+// on the old mark here and on the new one there (128 u on surf_andromeda, at 270 ms).
+void(float clr) WarpOp_MarkSent =
+{
+	wop_markseq = clientcommandframe;
+	wop_markclear = clr;
+	wop_markold = [getstatf(STAT_FS_WOPR), getstatf(STAT_FS_WOPR + 1), getstatf(STAT_FS_WOPR + 2)];
+	wop_markorg = pmove_org;
+};
+
+float(vector org) WarpOp_MarkPending =
+{
+	if (!wop_markseq)
+		return FALSE;
+	if (org != wop_markold)
+	if (wop_markclear || vlen(org - wop_markorg) < 64)
+		wop_markseq = 0;            // the new one is here
+	// Refused, or set where the old one was: the stat never changes. A round trip for the answer and one for its loss.
+	if (servercommandframe > wop_markseq + (clientcommandframe - servercommandframe) + 8 || clientcommandframe < wop_markseq)
+		wop_markseq = 0;
+	return (wop_markseq != 0);
+};
+
 // P2300: possible `!r` leg at p. A foreign START can now take over after a
 // teleport or at rest: defer to the server rather than guess either condition.
 float(vector p) WarpOp_ArmZoneAt =
@@ -1215,6 +1243,12 @@ float(float op) WarpOp_ResetTry =
 		PE_Expect("a reset while saves are being deleted (one may be the start)");
 	}
 	if (op == WOP_RESET && !blind)
+	if (WarpOp_MarkPending(org))
+	{
+		blind = TRUE;
+		PE_Expect("a reset just after the start mark was changed (its new place is not known yet)");
+	}
+	if (op == WOP_RESET && !blind)
 	if (WarpOp_LegMayFlip(flip))
 	{
 		blind = TRUE;
@@ -1227,6 +1261,8 @@ float(float op) WarpOp_ResetTry =
 		return FALSE;
 	if (blind)
 		wop_blind[wop_slot] = WOPB_BLIND;
+	else if (op == WOP_SPAWN || op == WOP_STAGE1 || op >= WOP_BONUS1 || (op == WOP_RESET && !getstatf(STAT_FS_LEGSEG)))
+		wop_clean[wop_slot] = TRUE;     // a track's first segment: SV_TimerWouldRestartSeg is false there
 	// Keep an earlier load and this reset on the same ordered usercmd stream.
 	// A reliable fallback can run before that load, putting the hold back again.
 	if (rec_sl_holding || getstatf(STAT_FS_HOLD) || wop_resetq || wop_relseq)
@@ -2100,6 +2136,7 @@ void(float op, float i) WarpOp_Apply =
 	{
 		tg_route_wseq = wop_seq[i];
 		tg_route_wblind = (wop_blind[i] == WOPB_BLIND);
+		tg_route_wclean = wop_clean[i];
 	}
 	if (wop_blind[i])
 		return;
@@ -2297,7 +2334,7 @@ void(float a) WarpOp_LostDone =
 // The ops marked wop_gone, queued again in order.
 void(float a) WarpOp_LostAgain =
 {
-	local float i, c, m, n, op, q, q0, q1, t, up, duck, clk, car, idx, blind;
+	local float i, c, m, n, op, q, q0, q1, t, up, duck, clk, car, idx, blind, clean;
 	local vector org, vel, ang;
 
 	q = q0 = 0;
@@ -2357,6 +2394,7 @@ void(float a) WarpOp_LostAgain =
 		car = wop_car[m];
 		idx = wop_idx[m];
 		blind = wop_blind[m];
+		clean = wop_clean[m];
 		wop_seq[c] = 0;
 		if (!WarpOp_Queue(op, org, vel, ang, duck))
 			continue;
@@ -2366,6 +2404,7 @@ void(float a) WarpOp_LostAgain =
 		wop_idx[i] = idx;
 		wop_blind[i] = blind;           // its place was not known: the server's answer moves the body
 		wop_try[i] = t;
+		wop_clean[i] = clean;           // P3084
 		wop_again = TRUE;
 		if (!q0)
 			q0 = q;
@@ -2707,6 +2746,7 @@ void(float seat, float seq, float seconds, float offset) CSQC_PredictPlayerPreMo
 			wop_ackorg = predinput_origin;      // P1555: the acknowledged origin (WarpOp_DestMayFlip)
 			wop_ackvel = predinput_velocity;
 			wop_ackpmt = predinput_pmtype;
+			Noclip_AckCheck(seq - 1);           // P3085
 			WarpOp_Lost(seq - 1);               // P3081
 			wop_lostcmd = seq;
 		}
@@ -3056,11 +3096,13 @@ float() WarpOp_Console =
 		{
 			if (argv_start_index(1) < 0 || !strcmp(action, "set"))
 			{
+				WarpOp_MarkSent(FALSE);
 				localcmd("cmd startmark set\n");
 				return TRUE;
 			}
 			if (!strcmp(action, "clear"))
 			{
+				WarpOp_MarkSent(TRUE);
 				localcmd("cmd startmark clear\n");
 				return TRUE;
 			}

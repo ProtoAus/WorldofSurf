@@ -648,6 +648,12 @@ void() SV_RegisterStats =
 	clientstat(STAT_FS_ROUTENAME, EV_STRING, run_tnstat);             // P2707: SV_NameStat
 	forceinfokey(world, "fs_routename", "2");
 	SV_RocketMap();                             // P2916
+	// P3083: a func_bhop's time limit where a block has none, for cl_bhop.qc; only where landings count per player
+	if (cvar("lobby_enable") && cvar("lobby_retrigger"))
+		forceinfokey(world, "fs_bhop", ftos((cvar("sv_bhop_time_limit") > 0) ? cvar("sv_bhop_time_limit") : 0.1));
+	else
+		forceinfokey(world, "fs_bhop", "");     // serverinfo outlives the map
+	forceinfokey(world, "fs_ppmulti", "1");     // P3082: a boosting trigger_multiple's own switch is per player, and sent
 	forceinfokey(world, "fs_pcname", "1");      // P2714: delayed renames too run on the player's command clock (SV_PcEligible)
 	clientstat(STAT_FS_LEGTRACK,       EV_FLOAT,  run_leg_track);     // Patch 1051: goto_start's choice
 	clientstat(STAT_FS_LEGSEG,         EV_FLOAT,  run_leg_seg);

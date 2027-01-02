@@ -3324,11 +3324,14 @@ float(entity to, float changed) SV_TrigStateSend =
 // player's copy; every other switch -- another entity's gate or timed window, the world's -- changes the pad and every copy.
 // A copy runs the old global switch exactly, P1185 bank included, so one player sees the old behaviour by construction and
 // each of several sees their own world (reviews 1-4 found the shortcuts that did not).
+// P3082: and a trigger_multiple that gives its toucher basevelocity and switches itself (SV_PpMultis): 193 on 66 maps, most
+// OnEndTouch !self,Disable then !self,Enable 1 s later. One player's pass switched it off for the whole lobby.
+.float vbsp_ppmulti;
 float(entity t) SV_PpBooster =
 {
 	if (!vbsp_mp)
 		return FALSE;
-	return !strcmp(t.classname, "trigger_push") || !strcmp(t.classname, "trigger_setspeed")
+	return t.vbsp_ppmulti || !strcmp(t.classname, "trigger_push") || !strcmp(t.classname, "trigger_setspeed")
 	    || !strcmp(t.classname, "trigger_momentum_setspeed");
 };
 
@@ -7065,15 +7068,14 @@ float(entity t, entity p, int bit) SV_MapStateHeld =
 .float  run_t_state;                // sv_timer.qc
 string  spawn_gname, spawn_gclass;
 entity  spawn_gnamesrc, spawn_gclasssrc;
-void(entity p) SV_SpawnGives =
+void(entity s) SV_SpotGives =
 {
-	local entity t, o, s;
+	local entity t, o;
 	local string k;
 
 	spawn_gname = spawn_gclass = "";
 	spawn_gnamesrc = spawn_gclasssrc = world;
-	s = p.run_spawnspot;
-	if (!s || wasfreed(s) || !vbsp_pstate_map)
+	if (!s || wasfreed(s))
 		return;
 	for (t = nextent(world); t; t = nextent(t))
 	{
@@ -7106,8 +7108,54 @@ void(entity p) SV_SpawnGives =
 			}
 		}
 	}
+};
+
+void(entity p) SV_SpawnGives =
+{
+	SV_SpotGives(vbsp_pstate_map ? p.run_spawnspot : world);
 	if (spawn_gname != "" && p.run_pickname != "")
 		spawn_gname = p.run_pickname;
+};
+
+// P3084: serverinfo fs_resetname: "=" and the name a reset leaves every player with (SV_MapStateReset), where all the
+// spawn points of the kind players get here give the same one or none; cl_triggers.qc then knows it at once (surf_ace's
+// bonus start sends on whoever is not named for its side, 2692 u). Empty where they differ, or where a door can be used
+// to change it (run_pickname).
+void() SV_SpawnNameKey =
+{
+	local entity s, o;
+	local string cls, nm;
+	local float n;
+
+	if (find(world, classname, "info_player_start")) cls = "info_player_start";      // SV_SelectSpawnPoint's order
+	else if (find(world, classname, "info_player_counterterrorist")) cls = "info_player_counterterrorist";
+	else if (find(world, classname, "info_player_terrorist")) cls = "info_player_terrorist";
+	else if (find(world, classname, "info_player_deathmatch")) cls = "info_player_deathmatch";
+	else cls = "info_player_teamspawn";
+	nm = "";
+	n = 0;
+	for (s = find(world, classname, cls); s; s = find(s, classname, cls))
+	{
+		SV_SpotGives(s);
+		if (n)
+		if (strcmp(nm, spawn_gname))
+		{
+			forceinfokey(world, "fs_resetname", "");
+			return;
+		}
+		nm = spawn_gname;
+		n = n + 1;
+	}
+	if (nm != "")
+	for (s = nextent(world); s; s = nextent(s))
+		if (s.vbsp_mv_kind == MVK_DOOR)
+		for (o = s.vbsp_io_out; o; o = o.vbsp_io_next)
+			if (!strcasecmp(o.vbsp_io_input, "addoutput") && !strcasecmp(substring(SV_IOTrim(o.vbsp_io_param), 0, 11), "targetname "))
+			{
+				forceinfokey(world, "fs_resetname", "");
+				return;
+			}
+	forceinfokey(world, "fs_resetname", strcat("=", nm));
 };
 
 // P2364: the name and class a zone filter may also read: the player's at the last packet boundary,
@@ -7194,6 +7242,9 @@ void(entity p, float warp, string why) SV_MapStateReset =
 	SV_SpawnGives(p);               // P3071
 	if (!keepn)
 	{
+		if (infokey(world, "fs_resetname") != "")
+		if (strcmp(infokey(world, "fs_resetname"), strcat("=", spawn_gname)))
+			forceinfokey(world, "fs_resetname", "");    // P3084: the map switched a naming trigger since
 		p.targetname = spawn_gname;
 		p.run_namesrc = spawn_gnamesrc;
 	}
@@ -7919,6 +7970,43 @@ void(entity e) SV_EntityIOBuildOne =
 	e.vbsp_io_raw = "";				// the blob has done its job
 };
 
+// P3082: the boosters SV_PpBooster's vbsp_ppmulti names. Their gate goes to each client as a setspeed's does (P1743), and
+// serverinfo fs_ppmulti tells cl_triggers.qc that it does.
+void() SV_PpMultis =
+{
+	local entity e, o;
+	local float bv, sw;
+	local string in;
+
+	for (e = find(world, classname, "trigger_multiple"); e; e = find(e, classname, "trigger_multiple"))
+	{
+		if (!e.vbsp_io_out || e.vbsp_tooltrig || e.SendEntity || substring(e.model, 0, 1) != "*")
+			continue;
+		bv = sw = FALSE;
+		for (o = e.vbsp_io_out; o; o = o.vbsp_io_next)
+		{
+			in = strtolower(o.vbsp_io_input);
+			if (in == "addoutput")
+			{
+				if (FS_IsActivator(o.vbsp_io_target))
+				if (!strcasecmp(substring(SV_IOTrim(o.vbsp_io_param), 0, 13), "basevelocity "))
+					bv = TRUE;
+			}
+			else if (in == "enable" || in == "disable" || in == "toggle")
+			{
+				if (!strcasecmp(o.vbsp_io_target, "!self"))
+					sw = TRUE;
+			}
+		}
+		if (!bv || !sw)
+			continue;
+		e.vbsp_ppmulti = TRUE;
+		e.SendEntity = SV_TrigStateSend;
+		e.SendFlags = 1;
+		e.pvsflags = PVSF_IGNOREPVS;
+	}
+};
+
 void() SV_EntityIOBuild =
 {
 	local entity e, o;
@@ -7955,6 +8043,8 @@ void() SV_EntityIOBuild =
 
 		SV_EntityIOBuildOne(e);
 	}
+	SV_PpMultis();                  // P3082: before anything can switch one
+	SV_SpawnNameKey();              // P3084
 
 	/*
 	  logic_auto's OnMapSpawn, now that every output on the map exists.
@@ -15805,8 +15895,8 @@ void() trigger_multiple_touch =
 		return;
 	if (other.health <= 0)
 		return;
-	if (SV_Key2(self.StartDisabled, self.startdisabled))
-		return;
+	if (SV_PpOff(self, other))
+		return;             // P3082: in this player's own world; any other trigger's StartDisabled
 	if (SV_CookFlour(self))
 	if (!vbsp_io_on || !(SV_CookPickups(other) & COOK_WHEAT))
 		return;

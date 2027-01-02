@@ -122,6 +122,7 @@ client/cl_soundscape.qc
 // P924: metadata helper is called by the trigger loader and pre-move carrier mirror.
 client/cl_conveyor.qc
 client/cl_triggers.qc
+client/cl_bhop.qc           // P3083: func_bhop; cl_triggers.qc calls it through prototypes
 client/cl_maptier.qc
 client/cl_hud.qc
 // Patch 610: the panel, axis and strip the trainer and the run graphs share.

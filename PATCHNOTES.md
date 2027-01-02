@@ -21,6 +21,20 @@
 
 ## next
 
+### P3085 Noclip speed on a high ping
+- Scrolling your noclip speed on a high ping could make you stutter for seconds afterwards. It stays smooth now.
+
+### P3084 Resets land right the first time
+- Setting your start position and resetting straight after no longer shows you the old spot first.
+- Resets into a start that sends you on by itself (surf_ace's bonus) no longer snap.
+
+### P3083 Bhop blocks send you back without a jolt
+- Blocks that send you back when you stand on them too long or land on them twice (bhop_3d, kz_bhop_avantura, bhop_orgrimmar and many more) now do so at once on your screen. On a high ping you used to stand there and then snap back.
+
+### P3082 Boosters no longer stutter on a high ping
+- Boosters that switch themselves off for a moment after you touch them (surf_interference, surf_dune, surf_ab, surf_anubis and some 60 more maps) now launch you at once on any ping, without a small jump back.
+- Two players on the same booster no longer take it from each other. Everybody has their own.
+
 ### P3081 A load lost in a connection dropout repairs itself
 - When your connection dropped out for a moment, a load, a next or previous save, a reset or letting go of a save could get lost: you hung, or snapped back, until you pressed again. The game now notices and sends it again by itself.
 - A save held in place because letting go got lost lets go on its own, and a lost step no longer leaves you one save off.

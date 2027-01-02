@@ -1,5 +1,13 @@
 # lextest.md — things waiting on a human
 
+## P3082 to P3085: boosters, bhop blocks, start marks, noclip speed (2 Jan)
+
+- On a lobby, best with a high ping: take surf_interference's or surf_dune's booster a few times. You launch at once, no small jump back. Then two players one right behind the other: both get the boost.
+- bhop_3d or kz_bhop_avantura: stand still on a block. You go back to the start of that part at once, without first standing there and snapping. Hop normally: nothing may send you back that did not before.
+- Set your start position, reset straight away: you land on the new spot, no flash of the old one.
+- Noclip, scroll the speed up and down while flying: smooth, also some seconds later.
+- A ranked run on a map with such a booster: the time and the replay as always.
+
 ## P3081: lost loads repair themselves (2 Jan)
 
 - On a lobby over Wi-Fi or a bad line: load, step through saves, let go and reset as usual for some minutes. After a short hang the load must still happen by itself, at the save you picked. Nothing may happen twice: one press of next save is one save further.

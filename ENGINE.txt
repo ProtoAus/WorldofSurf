@@ -1,5 +1,9 @@
 # The engine build this QuakeC requires.
 # 31 Dec 2026: the engine commits got new numbers once more after 0.2.24; same files (0833213 is ead7f64f now, a477aa38 is 9187304f).
+# P3085: a noclip speed step the lobby ran is kept until its echo comes, and one still waiting to be sent is not forgotten (client QC only; lobbies need nothing new; no engine program, HL2 plugin, server QC, protocol, cfg or qcbuild change).
+# P3084: a reset right after a start mark waits for the mark, and a reset knows the map name it leaves the player with (client and server QC: lobbies need the new qwprogs.dat; serverinfo fs_resetname; no engine program, HL2 plugin, protocol, cfg or qcbuild change).
+# P3083: func_bhop's send-back and the contexts of ported bhop maps are predicted (client QC, and server QC for serverinfo fs_bhop: lobbies need the new qwprogs.dat; no engine program, HL2 plugin, protocol, cfg or qcbuild change).
+# P3082: boosters that switch themselves off do it per player and are predicted (client and server QC: lobbies need the new qwprogs.dat; serverinfo fs_ppmulti; no engine program, HL2 plugin, protocol, cfg or qcbuild change).
 # P3081: a load, step, reset or release whose packets were all lost in a dropout is sent again (client QC only; lobbies need nothing new; no engine program, HL2 plugin, server QC, protocol, cfg or qcbuild change).
 # P3080: saves in quick succession, a save under the load key's hold or right after a reset, and a second !r are instant at high ping (client QC only; lobbies need nothing new; no engine program, HL2 plugin, server QC, menu QC, protocol, cfg or qcbuild change).
 # P3079: the HUD's defaults are Lex's layout of 2 Jan, and a saved HUD still on the old ones moves once (client QC and cfg; no engine program, HL2 plugin, server QC, protocol or qcbuild change).

@@ -301,6 +301,7 @@ string tg_rl_name, tg_rl_pre;
 float  tg_rl_seq, tg_rl_chain, tg_rl_end;       // P2707: tg_rl_end, given by an exit
 float  tg_pcname;              // P2714: serverinfo fs_pcname "1": delayed renames run on the player's command clock
 float  tg_route_wblind;        // P2299: the warp op at tg_route_wseq went blind (the body did not move here)
+float  tg_route_wclean;        // P3084: it was a reset that restarts no stage: the lobby clears the name and contexts
 float  tg_c_fname;              // P1405: triggers kept behind a name filter, judged per touch
 float  tg_ctx_live;             // serverinfo fs_contexts is not "0", read each frame
 float  tg_grav_srv;             // P1211: serverinfo fs_grav is "1" (the server's engine applies gravity per command)
@@ -359,6 +360,95 @@ float(string q, string n) TF_NamesMatch =
 	return !strcasecmp(q, n);
 };
 
+/*
+  P3083: the response contexts this mirror follows. Momentum's port of a CS:S bhop block (91 library maps) sends back a
+  player named `activator` who does not carry _mom_leftground: the block's trigger_multiple adds that on OnJump and
+  OnEndTouch and takes it off on OnLand. A key is followed where every row that writes it is an undelayed !activator one of
+  an event slot; any other key is the server's, as all were. Filters that only ask whether a key is there ("key:*").
+*/
+#define CX_MAX 12
+#define CXR_MAX 4096
+#define CX_OP_DROP 0
+#define CX_OP_ADD 1
+#define CX_OP_CLEAR 2
+string cx_key[CX_MAX];
+float  tf_cxbit[TF_MAX];        // the key a filter_activator_context asks for, as its bit; 0: the server's
+float  cx_n, cx_want, cx_bad, cx_lost;          // keys; asked for by a filter; written where this cannot see; all of them
+float  cx_has, cx_unk;          // carried after the command being replayed, and not known
+float  cx_last;                 // the newest command a row was replayed on: the stat can be older than that
+string cx_stat;                 // STAT_FS_CTX as last read (zoned)
+float  cx_statbits;
+float  *cxr_src;                // the rows
+float  *cxr_ev;
+float  *cxr_op;
+float  *cxr_bit;
+float  cxr_n;
+float  *cx_ring;                // [seq % TG_RING] = cx_has + 4096 * cx_unk after seq
+.float cx_from, cx_to;          // a slot's rows
+
+float(string k) CX_Bit =
+{
+	local float i, b;
+	b = 1;
+	for (i = 0; i < cx_n; i = i + 1)
+	{
+		if (!strcasecmp(cx_key[i], k))
+			return b;
+		b = b * 2;
+	}
+	if (cx_n >= CX_MAX)
+		return 0;
+	cx_key[cx_n] = k;
+	cx_n = cx_n + 1;
+	return b;
+};
+
+float(string cn, string want) CX_Want =
+{
+	local float c;
+	local string k;
+	if (cn != "filter_activator_context")
+		return 0;
+	c = strstrofs(want, ":", 0);
+	if (c <= 0)
+		return 0;
+	if (substring(want, c + 1, -1) != "*")
+		return 0;
+	k = substring(want, 0, c);
+	if (strstrofs(k, "*", 0) >= 0 || strstrofs(k, "?", 0) >= 0 || strstrofs(k, ",", 0) >= 0)
+		return 0;
+	c = CX_Bit(k);
+	cx_want = cx_want | c;
+	return c;
+};
+
+// The seat's stat, as bits: "key:value\n" entries (sv_entities.qc vbsp_ctx).
+float() CX_StatBits =
+{
+	local string s;
+	local float p, c, n, i, b;
+
+	s = getstats(STAT_FS_CTX);
+	if (s == cx_stat)
+		return cx_statbits;
+	if (cx_stat != "")
+		strunzone(cx_stat);
+	cx_stat = (s == "") ? "" : strzone(s);
+	cx_statbits = 0;
+	for (p = 0; (n = strstrofs(s, "\n", p)) >= 0; p = n + 1)
+	{
+		c = strstrofs(s, ":", p);
+		b = 1;
+		for (i = 0; i < cx_n; i = i + 1)
+		{
+			if (!strcasecmp(substring(s, p, c - p), cx_key[i]))
+				cx_statbits = cx_statbits | b;
+			b = b * 2;
+		}
+	}
+	return cx_statbits;
+};
+
 float(float r, float depth) TF_EvalD;
 float(float r, float depth) TF_EvalD =
 {
@@ -397,7 +487,18 @@ float(float r, float depth) TF_EvalD =
 	// delayed rows, trigger_userinput, logic chains and save loads, none of which this file sees: the
 	// trigger is the server's.  When it does not, it fails open, and so does this.
 	if (tf_class[r] == "filter_activator_context")
+	{
+		if (tf_ctxmode == 2)            // P3083: the keys this mirror follows
+		if (tf_cxbit[r])
+		if (!((cx_unk | cx_bad) & tf_cxbit[r]))
+		{
+			pass = ((cx_has & tf_cxbit[r]) != 0);
+			if (tf_neg[r])
+				pass = !pass;
+			return pass ? TFR_PASS : TFR_FAIL;
+		}
 		return tf_ctxmode ? TFR_UNKNOWN : TFR_PASS;
+	}
 	if (tf_class[r] == "filter_momentum_collectibles" && tf_name[r] == "stoppers")
 		return TFR_UNKNOWN;             // Cook's Assistant's gate reads server-side ingredients.
 	if (tf_class[r] == "filter_momentum_progress" && tf_rtmode)
@@ -693,6 +794,165 @@ float(string lk) TG_IOEvOf =
 	return EV_OTHER;
 };
 
+// P3083: one AddContext, RemoveContext or ClearContext row, its parts in argv.
+void(string in, float ev, float nt) CX_Row =
+{
+	local string k;
+	local float op, bit, c, ok;
+
+	k = (nt > 2) ? argv(2) : "";
+	op = (in == "addcontext") ? CX_OP_ADD : (in == "removecontext") ? CX_OP_DROP : CX_OP_CLEAR;
+	ok = (FS_IsActivator(argv(0)) && ev != EV_OTHER && ev != EV_MAPSPAWN);
+	if (nt > 3)
+	if (stof(argv(3)) != 0)
+		ok = FALSE;
+	if (nt > 4)
+	if (stof(argv(4)) >= 0)
+		ok = FALSE;
+	bit = 0;
+	if (op == CX_OP_ADD)
+	{
+		if (strstrofs(k, ",", 0) >= 0)
+		{
+			cx_lost = TRUE;         // several keys in one row: no library map writes one
+			return;
+		}
+		c = strstrofs(k, ":", 0);
+		if (c <= 0)
+			return;                 // the key "", which no filter here asks for
+		k = substring(k, 0, c);
+	}
+	if (op != CX_OP_CLEAR)
+	{
+		bit = CX_Bit(k);
+		if (!bit)
+			return;                 // the table is full: no filter has this key either
+	}
+	if (!ok)
+	{
+		if (op == CX_OP_CLEAR)
+			cx_lost = TRUE;
+		cx_bad = cx_bad | bit;
+		return;
+	}
+	if (!cxr_src)
+	{
+		cxr_src = memalloc(sizeof(float) * CXR_MAX);
+		cxr_ev  = memalloc(sizeof(float) * CXR_MAX);
+		cxr_op  = memalloc(sizeof(float) * CXR_MAX);
+		cxr_bit = memalloc(sizeof(float) * CXR_MAX);
+	}
+	if (cxr_n >= CXR_MAX)
+	{
+		cx_lost = TRUE;
+		return;
+	}
+	cxr_src[cxr_n] = -1;
+	cxr_ev[cxr_n]  = ev;
+	cxr_op[cxr_n]  = op;
+	cxr_bit[cxr_n] = bit;
+	cxr_n = cxr_n + 1;
+};
+
+// P3083: once the slots are final. A row no event slot replays leaves its key to the server.
+void() CX_Resolve =
+{
+	local float r, s;
+
+	for (r = 0; r < cxr_n; r = r + 1)
+	{
+		s = cxr_src[r];
+		if (s >= 0)
+		if (tg_kind[s] == TG_EVENT)
+			continue;
+		if (cxr_op[r] == CX_OP_CLEAR)
+			cx_lost = TRUE;
+		cx_bad = cx_bad | cxr_bit[r];
+	}
+	if (cx_lost || !(cx_want - (cx_want & cx_bad)))
+	{
+		cx_n = cxr_n = 0;               // nothing here to follow
+		cx_bad = 4095;
+		return;
+	}
+	for (r = 0; r < cxr_n; r = r + 1)
+	{
+		s = cxr_src[r];
+		if (s < 0)
+			continue;
+		if (tg_kind[s] != TG_EVENT)
+			continue;
+		if (!tg_io_own[s])
+		{
+			tg_io_own[s] = 1;           // its stays are kept, so that it ends
+			tg_c_ioown = tg_c_ioown + 1;
+		}
+		if (tg_ent[s].cx_to <= r)
+		{
+			if (!tg_ent[s].cx_to)
+				tg_ent[s].cx_from = r;
+			tg_ent[s].cx_to = r + 1;
+		}
+	}
+	if (!cx_ring)
+		cx_ring = memalloc(sizeof(float) * TG_RING);
+	print(sprintf("trig: contexts followed: %g keys, %g rows, %g left to the server\n", cx_n, cxr_n, cx_bad));
+};
+
+// P3083: a replay starts. row: the acked command's in the ring, -1 where this replay is not the lobby's history.
+// The stat is the newest packet's and is resent once its loss is noticed, so it is asked only when no row ran lately.
+void(float seq, float row) CX_Seed =
+{
+	local float v;
+	if (!cx_n)
+		return;
+	if (seq - 1 > cx_last + tg_rttcmds + 8)
+	{
+		cx_has = CX_StatBits();
+		cx_unk = 0;
+		return;
+	}
+	if (row < 0)
+	{
+		cx_has = 0;
+		cx_unk = 4095;
+		return;
+	}
+	v = cx_ring[row];
+	cx_unk = floor(v / 4096);
+	cx_has = v - cx_unk * 4096;
+};
+
+void(float i, float ev, float seq) CX_Fire =
+{
+	local float r, b;
+	if (!cx_n)
+		return;
+	for (r = tg_ent[i].cx_from; r < tg_ent[i].cx_to; r = r + 1)
+	{
+		if (cxr_ev[r] != ev)
+			continue;
+		if (ev == EV_END && tg_ent[i].tg_rnwarp && tg_route_wclean)
+			continue;               // P3084: wiped by the reset (SV_MapStateReset), which also cleared the rest
+		b = cxr_bit[r];
+		if (cxr_op[r] == CX_OP_CLEAR)
+			b = 4095;
+		cx_has = cx_has - (cx_has & b);
+		if (ev == EV_END && tg_ent[i].tg_rnwarp)
+			cx_unk = cx_unk | b;    // a warp's: a reset wipes it after (SV_MapStateReset), a stage restart keeps it
+		else
+		{
+			cx_unk = cx_unk - (cx_unk & b);
+			if (cxr_op[r] == CX_OP_ADD)
+				cx_has = cx_has | b;
+		}
+		if (seq > cx_last)
+			cx_last = seq;
+		if (tg_cv_debug >= 2)
+			print(sprintf("trig: seq %g #%g contexts %g (unknown %g)\n", seq, i, cx_has, cx_unk));
+	}
+};
+
 // One raw "On*" keyvalue, captured where the server's ED_ParseUnknownEpair
 // captures it and parsed as SV_EntityIOBuild parses it.
 void(string key, string val) TG_IOParse =
@@ -703,6 +963,7 @@ void(string key, string val) TG_IOParse =
 	if (io_n >= TIO_MAX)
 	{
 		io_over = 1;
+		cx_lost = TRUE;
 		return;
 	}
 	lk = strtolower(key);
@@ -747,6 +1008,11 @@ void(string key, string val) TG_IOParse =
 		io_vsop[io_n] = vsv_op;
 		io_vsa[io_n] = vsv_a;
 		io_vsb[io_n] = vsv_b;
+	}
+	else if (lk == "addcontext" || lk == "removecontext" || lk == "clearcontext")
+	{
+		CX_Row(lk, ev, nt);             // P3083: in a table of its own; no other rule reads one
+		return;
 	}
 	else if (lk == "setremotedestination") { inp = IN_STATE; parm = IOP_TARGET; }	// Patch 1050: rewrites the target, per player
 	else if (lk == "addspeed" || lk == "addhorizontalspeed" || lk == "addverticalspeed")
@@ -1048,6 +1314,38 @@ float(float s) TG_BoostSource =
 	return FALSE;
 };
 
+// P3082: an event that boosts its toucher and switches itself off on an edge the mirror sees, back on later (surf_anubis,
+// surf_ab, surf_interference: 193 on 66 maps). Its delayed Enable demoted it, and the boost came a round trip late. From
+// its own gate as the lobby sends it (fs_ppmulti). One that switches another entity too stays the lobby's.
+float tg_ppm, tg_ppmwant;       // serverinfo fs_ppmulti as this load read it; the map has such an event
+float(float s) TG_SelfBoost =
+{
+	local float o, off;
+	if (tg_ent[s].tg_isbox || tg_io_once[s])
+		return FALSE;                   // spent for good after one touch: its gate does not say so
+	if (!TG_BoostSource(s))
+		return FALSE;
+	off = FALSE;
+	for (o = 0; o < io_n; o = o + 1)
+	{
+		if (io_src[o] != s)
+			continue;
+		if (io_inp[o] != IN_EN && io_inp[o] != IN_DIS && io_inp[o] != IN_STATE)
+			continue;
+		if (strcasecmp(io_tgt[o], "!self") || io_inp[o] == IN_STATE || io_times[o] >= 0)
+			return FALSE;
+		if (io_ev[o] != EV_START && io_ev[o] != EV_END)
+			return FALSE;
+		if (io_inp[o] == IN_DIS)
+		{
+			if (io_delay[o] != 0)
+				return FALSE;
+			off = TRUE;
+		}
+	}
+	return off;
+};
+
 float(float s) TG_IOOwnerBad =
 {
 	local float o;
@@ -1100,8 +1398,8 @@ float(float i, float seq) TG_IOEff =
 			return 0;
 		// P1196 review: a teleport's replayable writers act on commands the snapshot has not
 		// seen (the ring is this chain's, from the ack on: TG_IOCommit), so they win over it.
-		// P1743: a setspeed's too (its cooldown's zero-delay OnEndTouch Disable).
-		if (tg_kind[i] == TG_TELE || tg_kind[i] == TG_SPEED)
+		// P1743: a setspeed's too (its cooldown's zero-delay OnEndTouch Disable). P3082: and a boosting event's.
+		if (tg_kind[i] == TG_TELE || tg_kind[i] == TG_SPEED || tg_kind[i] == TG_EVENT)
 			for (e = ior_n - 1; e >= 0; e = e - 1)
 				if (ior_slot[e] == i && ior_seq[e] <= seq)
 					return ior_val[e];
@@ -1384,6 +1682,8 @@ void(float i, float ev, float seq) TG_IOFireEv =
 {
 	local float o, cs;
 	local string pre;
+	if (tg_ent[i].cx_to)
+		CX_Fire(i, ev, seq);            // P3083
 	for (o = 0; o < io_n; o = o + 1)
 	{
 		if (io_src[o] != i || io_ev[o] != ev)
@@ -1759,7 +2059,7 @@ void(float modelnum, float ready, float on) Trig_NetState =
 
 	modelname = sprintf("*%g", modelnum);
 	for (i = 0; i < tg_n; i = i + 1)
-		if (tg_kind[i] == TG_PUSH || tg_kind[i] == TG_TELE || tg_kind[i] == TG_SPEED || tg_kind[i] == TG_BARRIER)
+		if (tg_kind[i] == TG_PUSH || tg_kind[i] == TG_TELE || tg_kind[i] == TG_SPEED || tg_kind[i] == TG_BARRIER || tg_kind[i] == TG_EVENT)
 			if (!strcmp(tg_ent[i].model, modelname))
 			{
 				if (tg_ent[i].tg_netready != ready || tg_ent[i].tg_neton != on)
@@ -1813,6 +2113,17 @@ void() TG_IOResolve =
 						if (!TG_IOMirrorOK(o))
 							if (TG_IOHits(o, s))
 								tg_ent[s].tg_netgate = 1;
+	// P3082: a booster that switches itself, where the lobby sends its gate.
+	tg_ppm = (serverkey("fs_ppmulti") == "1");
+	tg_ppmwant = FALSE;
+	for (s = 0; s < tg_n; s = s + 1)
+		if (tg_kind[s] == TG_EVENT)
+		if (TG_SelfBoost(s))
+		{
+			tg_ppmwant = TRUE;
+			if (tg_ppm)
+				tg_ent[s].tg_netgate = 1;
+		}
 
 	pass = 0;
 	changed = TRUE;
@@ -2386,6 +2697,15 @@ string(string s) TG_RouteStatName =
   Patch 1025's `base`), so a zero-length probe there answers "was the enter
   edge behind the chain" for every setspeed pad.  See the header essay.
 */
+void(float row) BH_Seed;                // cl_bhop.qc, P3083
+void(float row) BH_Save;
+void(float seq, float ticks) BH_Step;
+void() BH_Warp;
+void() BH_Clear;
+void() BH_Resolve;
+void(string mdl, vector org, vector ang, string nm, string tgt, float sf, float lim, float land, float snap, float zero) BH_Add;
+float bh_n;                             // its blocks
+
 void(float seq) TG_ChainStart =
 {
 	local float i, j, k, probe, trust, held;
@@ -2520,6 +2840,7 @@ void(float seq) TG_ChainStart =
 	}
 	else
 	{
+		tg_ringrow = -1;
 		tg_inn = 0;
 		for (j = 0; j < tg_ownn; j = j + 1)
 		{
@@ -2570,6 +2891,8 @@ void(float seq) TG_ChainStart =
 		else
 			tg_ssinseq[i] = -99999;
 	}
+	CX_Seed(seq, tg_ringrow);               // P3083
+	BH_Seed(tg_ringrow);
 };
 
 void(float seat, float seq) WarpOp_PostMove;   // cl_warpop.qc, Patch 753
@@ -2671,11 +2994,13 @@ void(float seat, float seq, float msec) CSQC_PredictPlayerMove =
 
 void(float seat, float seq, float msec) TG_PredictMove =
 {
-	local float i, j, n, hit, k, hadroute, nodest, stay, kept;
+	local float i, j, n, hit, k, hadroute, nodest, stay, kept, ticks, ctxmode;
 	local vector smin, smax, org1, b0, b1;
 
 	if (!cvar("cl_triggers")) return;
-	if (!tg_n) return;
+	if (!tg_n && !bh_n) return;
+	ticks = predmove_ticks;
+	ctxmode = (cx_n && tg_endexact && tg_bvel_ok) ? 2 : 1;      // P3083
 	tg_cv_debug = cvar("cl_trigdebug");
 	if (tg_c_fname)
 	{
@@ -2702,9 +3027,19 @@ void(float seat, float seq, float msec) TG_PredictMove =
 		// P2299: SV_MapStateReset clears the name on a warp, a stage restart keeps it and a load restores
 		// the save's: unknown until a replayed rename at the destination or a seed past the op.
 		tg_route_wseq = -1;
-		tg_route_name = "";
-		tg_route_unk = TRUE;
+		BH_Warp();
+		cx_has = 0;                 // P3083: a reset clears the contexts, a stage restart keeps them, a load brings its own
+		cx_unk = tg_route_wclean ? 0 : 4095;
+		if (seq > cx_last)
+			cx_last = seq;
 		tg_rl_seq = 0;              // a rename before the warp says nothing about the name after it
+		if (tg_route_wclean && tg_route_live && serverkey("fs_resetname") != "")
+			TG_RouteRename(substring(serverkey("fs_resetname"), 1, -1), seq, TRUE);     // P3084: as SV_MapStateReset
+		else
+		{
+			tg_route_name = "";
+			tg_route_unk = TRUE;
+		}
 		TG_PcDropNames(seq);
 		tg_pm_nameon = 0;
 		// A stay the warp takes the body out of ended at the op on the lobby (SV_TouchRelocate): its END rename
@@ -2811,8 +3146,14 @@ void(float seat, float seq, float msec) TG_PredictMove =
 			continue;
 		if (tg_ent[i].tg_fctx && tg_ctx_live)
 		{
-			TG_TeleNote(i, seq, TG_TN_CONTEXT);
-			continue;
+			tf_ctxmode = ctxmode;
+			hit = TF_EvalD(tg_filtidx[i], 0);       // P3083: passes only on contexts this mirror follows
+			tf_ctxmode = 0;
+			if (hit != TFR_PASS)
+			{
+				TG_TeleNote(i, seq, hit == TFR_FAIL ? TG_TN_REFUSED : TG_TN_CONTEXT);
+				continue;
+			}
 		}
 		kept = FALSE;
 		if (tg_ent[i].tg_fname)
@@ -2842,7 +3183,7 @@ void(float seat, float seq, float msec) TG_PredictMove =
 			else
 				tf_rtname = TG_NameFor(i, seq);
 			tf_rtmode = 1;
-			tf_ctxmode = 1;
+			tf_ctxmode = tg_ctx_live ? ctxmode : 1;
 			hit = TF_EvalD(tg_filtidx[i], 0);
 			kept = (hit != TFR_PASS || (tg_route_live && tg_route_unk));
 			tf_rtmode = 0;
@@ -2941,9 +3282,13 @@ void(float seat, float seq, float msec) TG_PredictMove =
 		predmove_vel = FS_VsVelApply(predmove_vel, tg_vs_op, tg_vs_a, tg_vs_b);
 		tg_vs_on = 0;
 	}
+	BH_Step(seq, ticks);            // P3083: SV_BhopFrame, in PlayerPostThink
 	if (tg_endexact && tg_inring && tg_orgring)
 	{
 		i = seq - TG_RING * floor(seq / TG_RING);
+		BH_Save(i);
+		if (cx_n)
+			cx_ring[i] = cx_has + 4096 * cx_unk;
 		k = i * 4;
 		tg_orgring[k]     = predmove_org_x;
 		tg_orgring[k + 1] = predmove_org_y;
@@ -2980,7 +3325,8 @@ void() Trig_LoadForMap =
 	local float  hmode, hs, hsmode, vsmode, hsp, vsp, ssstrict;
 	local float  negu, negl, ftype, fi, r;
 	local float  keeph, keepv, hsamount, vsamount, onthink, interval, everytick;
-	local float  kind, i, opened, pend0, waitk, box, ported;
+	local float  kind, i, opened, pend0, waitk, box, ported, cpend0, bhlim, bhland, bhzero, bhsnap, bhsol;
+	local string rctx;
 	local entity e;
 
 	// free the previous map's probe edicts
@@ -3033,6 +3379,13 @@ void() Trig_LoadForMap =
 	tg_gs = (serverkey("*bspversion") == "30");
 	io_n = 0;
 	io_over = 0;
+	tg_ppm = tg_ppmwant = FALSE;            // P3082
+	BH_Clear();                             // P3083
+	cx_n = cxr_n = cx_want = cx_bad = cx_lost = cx_has = cx_unk = cx_statbits = 0;
+	cx_last = -99999;
+	if (cx_stat != "")
+		strunzone(cx_stat);
+	cx_stat = "";
 	tg_pc_rows = tg_pc_n = tg_pc_now = 0;   // P1211
 	tg_pm_gravon = tg_pm_seq = tg_pm_off = 0;
 	if (tg_pc_clk)
@@ -3052,7 +3405,7 @@ void() Trig_LoadForMap =
 	tg_svmv_n = 0;                  // P2300
 
 	Tpl_ClLoad(TRUE);               // P1425: before this walk (it resets the lump tokens)
-	Lump_Walk("", "trigger_* filter_* func_conveyor info_player_counterterrorist info_player_terrorist @named @io");
+	Lump_Walk("", "trigger_* filter_* func_conveyor func_bhop info_player_counterterrorist info_player_terrorist @named @io");
 	opened = FALSE;
 	while ((tok = getentitytoken()) != "")
 	{
@@ -3069,6 +3422,10 @@ void() Trig_LoadForMap =
 		onthink = interval = everytick = 0;
 		negu = negl = ftype = 0;
 		pend0 = io_n;
+		cpend0 = cxr_n;
+		rctx = "";
+		bhlim = bhland = bhzero = bhsol = 0;
+		bhsnap = TRUE;
 		waitk = ported = 0;
 		for (fi = 0; fi < 8; fi = fi + 1)
 			tg_p_subu[fi] = tg_p_subl[fi] = "";
@@ -3099,6 +3456,17 @@ void() Trig_LoadForMap =
 				negl = stof(tok);
 			else if (key == "filtertype")
 				ftype = stof(tok);
+			// P3083: a func_bhop's, spelled as the server binds them
+			else if (key == "TimeLimit")
+				bhlim = stof(tok);
+			else if (key == "LandingLimit")
+				bhland = stof(tok);
+			else if (key == "ResetVelocityOnTeleport")
+				bhzero = stof(tok);
+			else if (key == "UseDestinationAngles")
+				bhsnap = (tok == "" || stof(tok) != 0);
+			else if (key == "Solidity" || key == "solidity")
+				bhsol = stof(tok) ? stof(tok) : bhsol;
 			else if (strlen(key) == 8 &&
 			         (substring(key, 0, 6) == "Filter" ||
 			          substring(key, 0, 6) == "filter"))
@@ -3128,6 +3496,7 @@ void() Trig_LoadForMap =
 			else if (key == "startdisabled")          disabled = stof(tok);
 			else if (key == "filtername")             filt     = tok;
 			else if (key == "filterclass" || key == "filterteam") farg = tok;
+			else if (key == "responsecontext")        rctx     = tok;         // P3083
 			else if (key == "uselandmarkangles")      uselm_s  = tok;
 			else if (key == "snapvelocitytodestangles") snapv_s = tok;
 			else if (key == "velocitymode")           vmode    = stof(tok);
@@ -3190,6 +3559,10 @@ void() Trig_LoadForMap =
 
 		if (!strcmp(cn, "func_conveyor"))
 			Conveyor_Add(mdl, org, cvdir, speed, spawnflags);
+		if (!strcmp(cn, "func_bhop"))           // P3083: solid as func_bhop() decides it (0 follows StartDisabled, 1 never, 2 always)
+		if (bhsol != 1 && (bhsol == 2 || !disabled))
+		if (tparent == "")
+			BH_Add(mdl, org, ang, tname, target, spawnflags, bhlim, bhland, bhsnap, bhzero);
 
 		// The targetname table takes EVERY entity, point or brush: the
 		// server's find(world, targetname, ...) does not care what class the
@@ -3220,6 +3593,7 @@ void() Trig_LoadForMap =
 				tf_neg[tf_n]   = negu ? negu : negl;
 				tf_type[tf_n]  = ftype;
 				tf_arg[tf_n]   = farg;
+				tf_cxbit[tf_n] = CX_Want(cn, rctx);     // P3083
 				for (fi = 0; fi < 8; fi = fi + 1)
 					tf_sub[tf_n * 8 + fi] =
 						(tg_p_subu[fi] != "") ? tg_p_subu[fi] : tg_p_subl[fi];
@@ -3395,6 +3769,8 @@ void() Trig_LoadForMap =
 			tg_c_event = tg_c_event + 1;
 		for (r = pend0; r < io_n; r = r + 1)
 			io_src[r] = i;
+		for (r = cpend0; r < cxr_n; r = r + 1)
+			cxr_src[r] = i;
 		tg_n = tg_n + 1;
 	}
 
@@ -3519,6 +3895,8 @@ void() Trig_LoadForMap =
 	}
 
 	TG_IOResolve();
+	CX_Resolve();                   // P3083: before the lists, which hold the owners
+	BH_Resolve();
 	TG_Lists();                     // kinds, boxes and ownership are final here
 	Body_TrigSeed();
 	PE_MapReset();
@@ -3566,6 +3944,9 @@ void() Trig_Frame =
 	if ((serverkey("*bspversion") == "30") != tg_gs ||
 	    (serverkey("fs_lody") == "1" && serverkey("map") == "surf_lodypreview") != tg_lody ||
 	    (serverkey("fs_funmove") == "1" && serverkey("map") == "surf_funhouse_v1") != tg_funmove)
+		tg_needload = 1;
+	if (tg_ppmwant)                                     // P3082: the same race
+	if ((serverkey("fs_ppmulti") == "1") != tg_ppm)
 		tg_needload = 1;
 	if (!tg_needload)
 		return;

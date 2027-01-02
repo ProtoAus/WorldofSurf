@@ -1585,6 +1585,25 @@ void() Noclip_ReqCheck =
 		nc_req_v = 0;
 };
 
+// P3085: a replay starts from the server's move of command a. How many in a row were not flown as predicted here.
+float nc_off, nc_offseq;
+void(float a) Noclip_AckCheck =
+{
+	local float h;
+	if (!nc_kacked)
+	{
+		nc_off = 0;
+		return;
+	}
+	if (a == nc_offseq)
+		return;
+	nc_offseq = a;
+	h = a & (WOP_PMR - 1);
+	if (wop_pmr_seq[h] != a)
+		return;
+	nc_off = (vlen(wop_ackorg - wop_pmr_org[h]) > 0.05) ? nc_off + 1 : 0;
+};
+
 float() Noclip_OpsCheck;
 void() Noclip_Frame =
 {
@@ -1666,13 +1685,23 @@ float() Noclip_OpsCheck =
 	{
 		if (!nc_kacked)
 			nc_kacked = cltime;
+		// P3085: the echo is reliable, one message a round trip: over 2 s behind the command at 330 ms with others
+		// queued before it, and the old speed was flown again after 1 s (71 u on surf_funhouse_v1). Kept up to 8 s
+		// while the server's moves agree with it: they do not where a notch was lost or refused.
 		if (cltime - nc_kacked < 1)
+			return newest;
+		if (cltime - nc_kacked < 8 && nc_off < 8)
 			return newest;
 		nc_wheel_t = -100;                      // the next notch steps from the told speed
 		nc_sync_v = 0;
+		for (k = 0; k < NC_OPS; k = k + 1)
+			nc_kv[k] = 0;
 	}
+	// P3085: not one still waiting for its command. Scrolled at about one notch a round trip, the next was pressed as
+	// this one's answer came in, and would be flown at the old speed until its own echo.
 	for (k = 0; k < NC_OPS; k = k + 1)
-		nc_kv[k] = 0;
+		if (nc_kseq[k] > 0)
+			nc_kv[k] = 0;
 	nc_kacked = 0;
 	return -1;
 };
