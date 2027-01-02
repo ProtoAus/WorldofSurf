@@ -21,6 +21,8 @@
 
 ## next
 
+## 0.2.28 2027-01-02
+
 ### P3086 See your ball in Battle Surf wherever you look
 - Looking up or down, the ball you tossed was off your screen, so you could not time the hit. It now flies where you see it when you look straight ahead. The timing is the same.
 
