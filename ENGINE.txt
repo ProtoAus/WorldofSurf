@@ -1,5 +1,6 @@
 # The engine build this QuakeC requires.
 # 31 Dec 2026: the engine commits got new numbers once more after 0.2.24; same files (0833213 is ead7f64f now, a477aa38 is 9187304f).
+# P3086: Battle Surf: your own tossed ball is drawn where your view looks (client QC drawing only; lobbies need nothing new; no engine program, HL2 plugin, server QC, protocol, cfg or qcbuild change).
 # P3085: a noclip speed step the lobby ran is kept until its echo comes, and one still waiting to be sent is not forgotten (client QC only; lobbies need nothing new; no engine program, HL2 plugin, server QC, protocol, cfg or qcbuild change).
 # P3084: a reset right after a start mark waits for the mark, and a reset knows the map name it leaves the player with (client and server QC: lobbies need the new qwprogs.dat; serverinfo fs_resetname; no engine program, HL2 plugin, protocol, cfg or qcbuild change).
 # P3083: func_bhop's send-back and the contexts of ported bhop maps are predicted (client QC, and server QC for serverinfo fs_bhop: lobbies need the new qwprogs.dat; no engine program, HL2 plugin, protocol, cfg or qcbuild change).

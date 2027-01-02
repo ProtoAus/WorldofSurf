@@ -1,5 +1,9 @@
 # lextest.md — things waiting on a human
 
+## P3086: Battle Surf, your tossed ball in view (2 Jan)
+
+- Battle Surf: look up, right click, hit the ball by eye. Then the same looking down and straight ahead. It rises and falls at the same place on the screen each time, and flies off without a jump.
+
 ## P3082 to P3085: boosters, bhop blocks, start marks, noclip speed (2 Jan)
 
 - On a lobby, best with a high ping: take surf_interference's or surf_dune's booster a few times. You launch at once, no small jump back. Then two players one right behind the other: both get the boost.

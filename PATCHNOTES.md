@@ -21,6 +21,9 @@
 
 ## next
 
+### P3086 See your ball in Battle Surf wherever you look
+- Looking up or down, the ball you tossed was off your screen, so you could not time the hit. It now flies where you see it when you look straight ahead. The timing is the same.
+
 ### P3085 Noclip speed on a high ping
 - Scrolling your noclip speed on a high ping could make you stutter for seconds afterwards. It stays smooth now.
 

@@ -234,6 +234,12 @@ vector(entity b) Battle_BallPos;
 vector() Battle_PwPos;
 vector() Battle_LdPos;
 vector(float age) Battle_LocalToss;
+// P3086: your toss as last drawn, off its path (Battle_TossSeen), and when. A drop or a whack starts there and eases onto
+// its own path.
+vector btl_seeoff, btl_ldoff, btl_pwoff;
+float btl_seeat;
+vector() Battle_SeeOff = { return (btl_seeat && time - btl_seeat >= 0 && time - btl_seeat < 0.1) ? btl_seeoff : '0 0 0'; };
+vector(vector off, float t) Battle_OffEase = { return off * pow(0.5, max(0, t) / 0.05); };
 void(float more) Battle_BallNet =
 {
 	local vector was;
@@ -246,7 +252,7 @@ void(float more) Battle_BallNet =
 	if (washad) if (wasst == 1 || wasst == 2)
 	{	// where it was drawn (yours in the hand: from your clicks)
 		was = Battle_BallPos(self);
-		if (wasst == 1) if (wasown == me) { if (btl_ld) was = Battle_LdPos(); else if (btl_ltoss) was = Battle_LocalToss(time - btl_ltoss); }
+		if (wasst == 1) if (wasown == me) { if (btl_ld) was = Battle_LdPos(); else { if (btl_ltoss) was = Battle_LocalToss(time - btl_ltoss); was += Battle_SeeOff(); } }
 	}
 	self.classname = "btl_ball";
 	self.btl_bst = readbyte();
@@ -290,7 +296,7 @@ void(float more) Battle_BallNet =
 	if (!washad) if (self.btl_bst == 2 || self.btl_bst == 3) if (self.btl_bown == me) if (btl_ld || btl_ltoss)
 	{	// P2513: the first word of your toss is its drop already (a lost packet, or it met the world at once)
 		washad = TRUE; wasst = 1; wasown = me;
-		was = btl_ld ? Battle_LdPos() : Battle_LocalToss(time - btl_ltoss);
+		was = btl_ld ? Battle_LdPos() : Battle_LocalToss(time - btl_ltoss) + Battle_SeeOff();
 	}
 	if (washad) if (wasst == 1 || wasst == 2) if (self.btl_bst == 2 || self.btl_bst == 3)
 	{	// from where it was drawn, not a jump at each update or as it leaves a hand
@@ -471,6 +477,7 @@ float(vector grip, vector dir, float len, float back) Battle_PredBatBall =
 			if (parry) spd = max(spd, vlen(b.btl_bvel) * 1.2);
 		}
 		btl_pwfrom = at;
+		btl_pwoff = '0 0 0';
 		btl_pwvel = pmove_vel + out * min(spd, 6000);
 		btl_pwat = time;
 		btl_pwsndt = 0;
@@ -587,7 +594,7 @@ vector(float age) Battle_LocalToss =
 vector() Battle_PwPos =
 {
 	Battle_RunTo(btl_pwto, btl_pwkind);
-	return Battle_BallRun(btl_pwfrom, btl_pwvel, time - btl_pwat);
+	return Battle_BallRun(btl_pwfrom, btl_pwvel, time - btl_pwat) + Battle_OffEase(btl_pwoff, time - btl_pwat);
 };
 
 // P2513: your toss leaves your hand as the server's does (sv_battle.qc Battle_BallThink): where its drawn path
@@ -596,12 +603,13 @@ void(vector at, float age) Battle_LocalDrop =
 {
 	btl_ld = TRUE;
 	btl_ldfrom = at;
+	btl_ldoff = Battle_SeeOff();
 	btl_ldvel = pmove_vel + [0, 0, BTL_TOSS_VZ - BTL_TOSS_G * min(age, BTL_TOSS_LIFE)];
 	btl_ldat = time;
 	btl_ltoss = btl_lwhackat = btl_ldprevok = 0;
 	if (cvar("developer") >= 2) print(sprintf("battle: your toss dropped at %.2f s\n", age));
 };
-vector() Battle_LdPos = { return Battle_BallRun(btl_ldfrom, btl_ldvel, time - btl_ldat); };
+vector() Battle_LdPos = { return Battle_BallRun(btl_ldfrom, btl_ldvel, time - btl_ldat) + Battle_OffEase(btl_ldoff, time - btl_ldat); };
 void() Battle_LocalTossStep =
 {
 	local float age;
@@ -663,6 +671,7 @@ void() Battle_InputFrame =
 			makevectors(ang);
 			dir = normalize(v_forward + '0 0 0.06');
 			btl_pwfrom = Battle_LocalToss(age);
+			btl_pwoff = Battle_SeeOff();
 			btl_pwvel = pmove_vel + dir * spd;
 			btl_pwat = time;
 			btl_pwsndt = 0;
@@ -862,11 +871,12 @@ float(vector c, float r, float spin, float fp) Battle_BallModel =
 };
 
 // glow: a ball in the air (tossed, hit, dropped); one in a hand or at rest has none (Lex 23 Dec). fire: P2894.
+vector btl_drawoff;             // P3086: what it is drawn at is this far off its path: the replay keeps the path
 void(vector c, float r, float spin, float a, float fp, float glow, float fire) Battle_DrawBall =
 {
 	local float fl;
 	fl = DRAWFLAG_TWOSIDED | (fp ? DRAWFLAG_VIEWMODEL : 0);
-	if (!fp) if (btl_cballn < BTL_RFL) { btl_cball[btl_cballn] = c; btl_ckind[btl_cballn] = fire; btl_cballn += 1; }     // P2514: for the replay
+	if (!fp) if (btl_cballn < BTL_RFL) { btl_cball[btl_cballn] = c - btl_drawoff; btl_ckind[btl_cballn] = fire; btl_cballn += 1; }     // P2514: for the replay
 	r *= 1.44;      // P2524 (Lex): a fifth bigger, to be seen; and again 23 Dec (BTL_BALL_DRAW)
 	if (glow) Bomb_Glow(c, r * 2.2, fire ? '0.34 0.12 0.02' : '0.07 0.07 0.065');     // P2899: a third of the glow of 23 Dec
 	btl_ballink = fire ? '1 0.5 0.14' : '1 0.97 0.9';
@@ -1208,15 +1218,34 @@ vector() Battle_PalmBall =
 	u = v_up;
 	return btl_hc + u * (qp_ragman ? 2.7 : 2.3) + v_forward * 0.5;
 };
+// P3086: your own toss, first person. Its path turns with your yaw alone, 20 ahead of you and at most 16 over your eyes:
+// looking up it was under the screen, and looking down over it, as the swing must start. It is drawn where a level view has
+// it: turned about the eye by your pitch. Its path, the hit (the time between your clicks) and everyone else's view stay.
+vector(vector at) Battle_TossSeen =
+{
+	local vector eye, ang, d;
+	eye = getproperty(VF_ORIGIN);
+	ang = getproperty(VF_ANGLES);
+	d = at - eye;
+	if (vlen([d_x, d_y, 0]) > 40) return at;        // a camera away from your eyes (chase_active): the path is 20 ahead of them
+	makevectors([0, ang_y, 0]);
+	d = [d * v_forward, d * v_right, d * v_up];
+	makevectors([ang_x, ang_y, 0]);
+	at = eye + v_forward * d_x + v_right * d_y + v_up * d_z;
+	traceline(eye, at, MOVE_NOMONSTERS, Battle_Probe());
+	return (trace_fraction < 1) ? trace_endpos + trace_plane_normal * 3 : at;
+};
 // A toss: out of the hand that threw it (yours in first person, a body's palm otherwise) onto its path. No glow (Lex
 // 23 Dec) until it is hit, let go, or has fallen past the bat.
 void(vector at, float slot1, float age, float fire) Battle_DrawToss =
 {
 	local float k, mine;
-	local vector from;
-	from = at;
+	local vector from, path;
 	k = Battle_Ease(age / BTL_HAND_LEAVE);
 	mine = (slot1 == player_localnum + 1 && !hud_external_view && !Spec_Active());
+	path = at;
+	if (mine) at = Battle_TossSeen(at);     // P3086
+	from = at;
 	if (k < 1)
 	{
 		if (mine && wp_lhand > 0.5 && btl_hviewat == cltime) from = Battle_PalmBall();
@@ -1224,9 +1253,15 @@ void(vector at, float slot1, float age, float fire) Battle_DrawToss =
 		else k = 1;
 	}
 	if (k < 1) at = from + (at - from) * k;
+	if (mine)
+	{
+		btl_drawoff = btl_seeoff = at - path;
+		btl_seeat = time;
+	}
 	from = Battle_Toss(age);
 	mine = (mine && k < 0.5);
 	Battle_DrawBall(at, (slot1 == player_localnum + 1 && !hud_external_view && !Spec_Active()) ? 1.25 + 1.35 * k : 2.6, age * 900, 1, mine, from_z < BTL_SWEET - BTL_WINDOW && age > 0.3, fire);
+	btl_drawoff = '0 0 0';
 	if (fire) Battle_DrawFlame(at, '0 0 0', 1, mine ? 0.45 : 0.8, mine ? DRAWFLAG_VIEWMODEL : 0);
 };
 
@@ -1273,7 +1308,9 @@ void() Battle_Draw3D =
 	if (btl_ltoss) Battle_DrawToss(Battle_LocalToss(time - btl_ltoss), player_localnum + 1, time - btl_ltoss, btl_tossfire);
 	if (btl_ld)
 	{
+		btl_drawoff = Battle_OffEase(btl_ldoff, time - btl_ldat);
 		Battle_DrawBall(Battle_LdPos(), 2.6, (time - btl_ldat) * 900, 1, FALSE, TRUE, btl_tossfire);
+		btl_drawoff = '0 0 0';
 		if (btl_tossfire) Battle_DrawFire(Battle_LdPos(), btl_rvel, 2);
 	}
 	if (btl_pw)
@@ -1282,7 +1319,10 @@ void() Battle_Draw3D =
 		o = Battle_BallTrack(btl_pwfrom, btl_pwvel, time - btl_pwat, btl_pwsndt);
 		v = btl_rvel;
 		btl_pwsndt = time - btl_pwat;
+		btl_drawoff = Battle_OffEase(btl_pwoff, btl_pwsndt);
+		o += btl_drawoff;
 		Battle_DrawBall(o, 2.6, (time - btl_pwat) * 900, 1, FALSE, TRUE, btl_pwkind);
+		btl_drawoff = '0 0 0';
 		Battle_DrawTrail(o, v);
 		if (btl_pwfire > 0) Battle_DrawFire(o, v, btl_pwfire);     // P2563
 	}
