@@ -102,6 +102,7 @@ vector wop_x_holdvel;             // actual held row, which can differ from a re
 string wop_x_src, wop_x_cur;
 vector wop_x_org[4], wop_x_ang[4], wop_x_vel[4]; // +2,-2,+3,-3 from the same C snapshot
 float  wop_relat;
+float  wop_relcar_t;            // P3081: when a command carried it
 // A reset cancels local camera ownership, not the obligation to free an old hold.
 float  wop_resetq, wop_resetseq, wop_resetat, wop_resetheld;
 
@@ -114,6 +115,15 @@ float  *wop_blind;              // Patch 759: WOPB_* -- sent unpredicted
 float  *wop_cap;                // P1547: a WOP_SAVE's row has been taken at its command (WarpOp_Apply)
 float  *wop_svhold;             // P3080: a WOP_SAVE pressed under a hold, and the held row's speed
 vector *wop_svvel;
+float  *wop_try;                // P3081: how often this op was sent again (WarpOp_Lost)
+float  *wop_ok;                 // ...it ran, or is not to be judged
+float  *wop_gone;               // ...found lost, to be sent again
+float  wop_lostwait;            // ...the cursor is awaited
+float  wop_missseq;             // ...an op whose replay the snapshot did not bear out
+float  wop_aloneseq;            // ...an op judged not run by the replay that had it
+float  *wop_idx;                // ...the save list's cursor after it, -1 unknown
+float  wop_tgidx;               // ...WarpOp_Row's
+float  wop_lost;                // ...the replay starts from the ops up to its snapshot that are not wop_ok
 float  wop_svheld;              // ...of the press WarpOp_SaveReady just passed
 float  wop_pmduck;              // P1547: the last predicted move's hull: 1 ducked, 0 standing, -1 neither
 float  wop_saveseq, wop_saveat; // P1547: the carried WOP_SAVE's command, and since when it is acked unanswered
@@ -135,6 +145,7 @@ float  wop_relpred;             // P1706: ...and of the last release carried pre
 #define WOP_PMR 64
 float  wop_pmr_seq[WOP_PMR], wop_pmr_pmt[WOP_PMR], wop_pmr_gnd[WOP_PMR], wop_pmr_car[WOP_PMR];
 vector wop_pmr_org[WOP_PMR], wop_pmr_vel[WOP_PMR];
+float wop_pmr_base[WOP_PMR];            // P3081
 float  wop_pmr_noted;           // the release whose held answer was told to the prederr reporter
 float  wop_strload;             // the command the last stringcmd load went out on (WarpOp_StringLoad)
 void(float when, float seq, float hi, string why) PE_ExpectSpan;    // cl_prederr.qc
@@ -204,6 +215,10 @@ float(float rwgo) WarpOp_AbleEx =
 		wop_cap   = memalloc(sizeof(float) * WOP_RING);
 		wop_svhold = memalloc(sizeof(float) * WOP_RING);
 		wop_svvel  = memalloc(sizeof(vector) * WOP_RING);
+		wop_try    = memalloc(sizeof(float) * WOP_RING);
+		wop_ok     = memalloc(sizeof(float) * WOP_RING);
+		wop_gone   = memalloc(sizeof(float) * WOP_RING);
+		wop_idx    = memalloc(sizeof(float) * WOP_RING);
 		wop_clk   = memalloc(sizeof(float) * WOP_RING);
 		wop_car   = memalloc(sizeof(float) * WOP_RING);
 	}
@@ -444,6 +459,9 @@ float(float op, vector org, vector vel, vector ang, float duck) WarpOp_Queue =
 	wop_blind[i] = FALSE;
 	wop_clk[i]  = -1;
 	wop_car[i]  = -1;
+	wop_try[i]  = 0;
+	wop_ok[i]   = wop_gone[i] = FALSE;
+	wop_idx[i]  = -1;
 	wop_slot = i;
 	if (op == WOP_RESET || op == WOP_SPAWN || op == WOP_LOAD || op == WOP_LOADNOW ||
 	    (op >= WOP_NEXT && op <= WOP_TOP))
@@ -687,7 +705,7 @@ float(float op) WarpOp_Row =
 		idx = WarpOp_Walk(n, n, wop_q[j]);
 		if (idx < 0)
 			return FALSE;
-		idx = WarpOp_StepIdx(op, idx, n);
+		wop_tgidx = idx = WarpOp_StepIdx(op, idx, n);
 		if (idx > cnt)
 		{
 			j = WarpOp_SaveNth(idx - cnt);
@@ -719,7 +737,7 @@ float(float op) WarpOp_Row =
 	idx = WarpOp_Walk(i0, cnt, 0);
 	if (idx < 0)
 		return FALSE;
-	idx = WarpOp_StepIdx(op, idx, cnt);
+	wop_tgidx = idx = WarpOp_StepIdx(op, idx, cnt);
 	return WarpOp_RowAt(idx, i0, cnt);
 };
 
@@ -1335,6 +1353,7 @@ float() WarpOp_Load =
 	}
 	wop_blind[wop_slot] = blind;
 	wop_clk[wop_slot] = blind ? -1 : wop_tgclk;         // P1754
+	wop_idx[wop_slot] = blind ? -1 : wop_tgidx;         // P3081
 	wop_car[wop_slot] = blind ? -1 : wop_tgcar;         // P2973
 	wop_loadpred = !blind;
 	wop_loadvel = wop_tgvel;
@@ -1525,6 +1544,7 @@ float(float op, float rep) WarpOp_Step =
 	}
 	wop_blind[wop_slot] = blind;
 	wop_clk[wop_slot] = blind ? -1 : wop_tgclk;         // P1754
+	wop_idx[wop_slot] = blind ? -1 : wop_tgidx;         // P3081
 	wop_car[wop_slot] = blind ? -1 : wop_tgcar;         // P2973
 	if (!blind)
 	if (rec_sl_holding)
@@ -1574,6 +1594,7 @@ float() WarpOp_LoadNow =
 	}
 	wop_blind[wop_slot] = blind;
 	wop_clk[wop_slot] = blind ? -1 : wop_tgclk;         // P1754
+	wop_idx[wop_slot] = blind ? -1 : wop_tgidx;         // P3081
 	wop_car[wop_slot] = blind ? -1 : wop_tgcar;         // P2973
 	wop_rwgo_on = FALSE;
 	if (!blind)
@@ -1857,7 +1878,9 @@ void() WarpOp_Frame =
 		return;
 	if (!getstatf(STAT_FS_HOLD))
 	{
-		wop_relseq = 0;
+		// P3081: the hold's own stat can be lost in the same dropout: wait for the release's answer, a second at most.
+		if (WarpOp_Ack() >= wop_relseq || cltime - wop_relcar_t > 1 || cltime < wop_relcar_t)
+			wop_relseq = 0;
 		return;
 	}
 	if (!wop_relat)
@@ -1905,7 +1928,8 @@ float() WarpOp_LoadRefused =
 		return FALSE;
 	if (!wop_loadackat)
 		wop_loadackat = cltime;
-	return (!getstatf(STAT_FS_HOLD) && cltime - wop_loadackat > 0.3);
+	// P3081: not while the lost load waits to go again.
+	return (!getstatf(STAT_FS_HOLD) && !wop_lost && !wop_lostwait && cltime - wop_loadackat > 0.3);
 };
 
 // P1384: SaveLoc_LoadKey, right after WarpOp_Load: TRUE when that load was predicted, whose travel
@@ -2004,7 +2028,10 @@ void() WarpOp_InputFrame =
 	if (wop_op[best] == WOP_LOAD)
 		wop_loadseq = wop_loadlast = clientcommandframe;
 	if (wop_op[best] == WOP_RELEASE)
+	{
 		wop_relseq = wop_rellast = clientcommandframe;
+		wop_relcar_t = cltime;
+	}
 	if (wop_op[best] == WOP_NOCLIPON || wop_op[best] == WOP_NOCLIPOFF)
 		wop_ncat = cltime;
 	if (wop_op[best] == WOP_RWGO)
@@ -2160,6 +2187,506 @@ void(float op, float i) WarpOp_Apply =
 	}
 };
 
+/*
+  P3081: an op rides one command, which three packets carry. With all three lost the server runs the command before
+  it again in its place, and the load, step, reset or release never happened: the body went back to where the
+  server had it, and only the next press helped (a release: sl_holdoff 0.3 s later).
+
+  WarpOp_Lost looks at the start of a replay from the server's snapshot after command a. An op is settled once
+  STAT_FS_WOPACK names it, or the body is where the newest op up to a puts it. Else that stat was lost as well and the
+  ops ran, some of them or none:
+    - the body went on as if none was pressed: none ran. All go again, in order, three commands on (a snapshot can be
+      a command or two behind its number, P1899).
+    - held with its release run, or not held by its load: that one goes again. Twice does no harm.
+    - a newer op ran and the list's cursor is short by a step: that step was lost.
+    - else wait for the answer to a command sent from now on: the server sends lost stats again before it. Another
+      gap starts the wait again, and a step (twice is a save too far) waits twice, as that answer can be lost or full.
+      The stat changing in a snapshot past them is as good: it was written then.
+      What is newer than the stat then was lost; what is older is left as it is.
+  Until they are carried the replay starts from them, so nothing is drawn where the server still has the body.
+  A lost save is not sent again (it would be at another place), nor what was pressed on it. Three times at most.
+*/
+#define WOP_LOSTWAIT 3
+float  wop_again;                       // some sent again may not be on a command yet
+float  wop_ackpmt, wop_lostcmd;         // the snapshot's movetype (with wop_ackorg), and the replay's first command
+vector wop_ackvel;
+float  wop_ba, wop_bpmt;                // the last snapshot with nothing unsettled
+float  wop_acknum, wop_ackat;           // STAT_FS_WOPACK, and the snapshot it last changed in
+float  wop_fresh, wop_freshn, wop_freshlast, wop_seena; // from which command's answer on the stat is sure
+vector wop_borg, wop_bvel;
+
+float(float op) WarpOp_Moves = { return (op == WOP_LOADNOW || (op >= WOP_RESET && op <= WOP_TOP && op != WOP_RELEASE)); };
+
+// The ring op pressed next after q, -1 none.
+float(float q) WarpOp_After =
+{
+	local float i, n, nq;
+	n = -1;
+	nq = 0;
+	for (i = 0; i < WOP_RING; i = i + 1)
+		if (wop_seq[i] && wop_q[i] > q)
+		if (!nq || wop_q[i] < nq)
+		{
+			n = i;
+			nq = wop_q[i];
+		}
+	return n;
+};
+
+// Op f, pressed after the lost op and not lost: 0 the lost one is no longer wanted, 1 f changes nothing, 2 f moves the
+// body and the lost op still counts (sent after f, both end in the same place: n steps and a load in any order).
+float(float op, float f) WarpOp_LostAfter =
+{
+	local float move;
+	if (f == WOP_RELEASE)
+		return 1;
+	move = (f == WOP_LOADNOW || (f >= WOP_NEXT && f <= WOP_LAST));
+	if (op == WOP_RELEASE)
+		return move ? 2 : (f == WOP_SAVE);      // a load holds again, a reset lets go
+	if (op == WOP_LOAD)
+		return move ? 2 : 0;
+	if (op == WOP_NEXT || op == WOP_PREV)
+		return (f == WOP_LOAD || f == WOP_LOADNOW || f == WOP_NEXT || f == WOP_PREV) ? 2 : 0;
+	if (op == WOP_FIRST || op == WOP_LAST)
+		return (f == WOP_LOAD || f == WOP_LOADNOW) ? 2 : 0;
+	return 0;
+};
+
+// A command's length, near enough: not a hitch's.
+float() WarpOp_CmdTime = { return bound(0.015, frametime, 0.034); };
+
+// How far from op i's place the body can be after command a, had it run.
+float(float i, float a) WarpOp_LostReach =
+{
+	return 16 + max(0, a - wop_seq[i] + 1) * WarpOp_CmdTime() * (vlen(wop_vel[i]) + 400);
+};
+
+// The snapshot has the body where op i, the last to move it, would: near its place, or where this client had it after
+// the same command (a map teleport right behind the op moved both), in a replay from before the op: a later one began
+// where the server had the body without it.
+float(float i, float a) WarpOp_LostAt =
+{
+	local float h;
+	h = a & (WOP_PMR - 1);
+	if (wop_pmr_seq[h] == a && wop_pmr_base[h] < wop_seq[i])
+	{
+		if (vlen(wop_ackorg - wop_pmr_org[h]) < 32)
+			return TRUE;
+		if (a >= wop_seq[i] + WOP_LOSTWAIT)
+			wop_missseq = wop_seq[i];
+	}
+	if (wop_missseq == wop_seq[i])
+		return FALSE;                       // passing its place later proves nothing: the stat decides
+	// Not further than this after a long gap: the stat decides then.
+	return (vlen(wop_ackorg - wop_org[i]) < ((wop_ackpmt == WOP_PM_NONE) ? 8 : min(128, WarpOp_LostReach(i, a))));
+};
+
+// Every op up to command a is settled.
+void(float a) WarpOp_LostDone =
+{
+	local float i;
+	for (i = 0; i < WOP_RING; i = i + 1)
+	{
+		if (wop_seq[i] > 0 && wop_seq[i] <= a)
+			wop_ok[i] = TRUE;
+		wop_gone[i] = FALSE;
+	}
+	wop_lost = wop_fresh = 0;
+};
+
+// The ops marked wop_gone, queued again in order.
+void(float a) WarpOp_LostAgain =
+{
+	local float i, c, m, n, op, q, q0, q1, t, up, duck, clk, car, idx, blind;
+	local vector org, vel, ang;
+
+	q = q0 = 0;
+	q1 = wop_qn;
+	while (TRUE)
+	{
+		c = WarpOp_After(q);
+		if (c < 0)
+			break;
+		q = wop_q[c];
+		if (q > q1)
+			break;
+		if (!wop_gone[c])
+			continue;
+		op = wop_op[c];
+		if (op == WOP_SAVE)
+			break;                      // the rest was pressed on that save
+		t = wop_try[c] + 1;
+		n = (t <= 3);
+		up = FALSE;
+		m = c;                          // the last op to move the body: where this one ends up too
+		for (i = 0; i < WOP_RING; i = i + 1)
+			if (n && wop_seq[i] && !wop_gone[i] && wop_q[i] > q && wop_q[i] <= q1 && wop_blind[i] != WOPB_REFUSED)
+			{
+				n = WarpOp_LostAfter(op, wop_op[i]);
+				if (n == 2 && wop_blind[i])
+					n = 0;
+				if (wop_op[i] == WOP_RELEASE)
+					up = TRUE;
+				if (n == 2 && (m == c || wop_q[i] > wop_q[m]))
+					m = i;
+			}
+		wop_gone[c] = FALSE;
+		wop_ok[c] = TRUE;
+		if (!n)
+			continue;
+		if (op == WOP_LOAD)
+		{
+			if (up)
+				op = (serverkey("fs_woploadnow") == "1") ? WOP_LOADNOW : 0;     // the key is up: with its speed
+			else if (!rec_sl_holding)
+			{
+				for (i = 0; i < WOP_RING; i = i + 1)
+					if (wop_gone[i] && wop_op[i] == WOP_RELEASE && wop_q[i] > q)
+						up = TRUE;              // its release goes again behind it
+				if (!up)
+					op = 0;
+			}
+			if (!op)
+				continue;
+		}
+		org = wop_org[m];
+		vel = wop_vel[m];
+		ang = wop_ang[m];
+		duck = wop_duck[m];
+		clk = wop_clk[m];
+		car = wop_car[m];
+		idx = wop_idx[m];
+		blind = wop_blind[m];
+		wop_seq[c] = 0;
+		if (!WarpOp_Queue(op, org, vel, ang, duck))
+			continue;
+		i = wop_slot;
+		wop_clk[i] = clk;
+		wop_car[i] = car;
+		wop_idx[i] = idx;
+		wop_blind[i] = blind;           // its place was not known: the server's answer moves the body
+		wop_try[i] = t;
+		wop_again = TRUE;
+		if (!q0)
+			q0 = q;
+		if (op == WOP_LOAD)
+		{
+			wop_loadseq = -1;
+			wop_loadackat = 0;
+			wop_relseq = wop_relat = 0;     // as WarpOp_Load: the hold after it is its own
+		}
+		else if (op == WOP_RELEASE)
+		{
+			wop_relseq = -1;
+			wop_relat = 0;
+		}
+		else if (wop_resetq && wop_resetq == q)
+		{
+			wop_resetq = wop_q[i];
+			wop_resetseq = -1;
+			wop_resetat = 0;
+		}
+		PE_Expect("a warp op lost with its packets, sent again");
+	}
+	// The ones still on their way land without these first: not where they were meant to.
+	for (i = 0; i < WOP_RING; i = i + 1)
+		if (q0 && wop_q[i] > q0 && wop_q[i] <= q1)
+			wop_ok[i] = TRUE;
+	WarpOp_LostDone(a);
+};
+
+// Unsettled steps the server is past: 1 they were lost (marked wop_gone), 0 not or not known, -1 the cursor after op r,
+// which ran, is not in yet. The cursor string names the op it follows, and is short by exactly those steps.
+float(float r, float a) WarpOp_LostSteps =
+{
+	local float i, k, d, m, mq, far;
+
+	k = d = far = mq = 0;
+	m = -1;
+	if (!wop_c_ok)
+		return 0;
+	for (i = 0; i < WOP_RING; i = i + 1)
+		if (wop_seq[i] > 0 && wop_seq[i] <= a && !wop_ok[i] && wop_blind[i] != WOPB_REFUSED)
+		if (wop_op[i] >= WOP_NEXT && wop_op[i] <= WOP_LAST)
+		{
+			k = k + 1;
+			if (r >= 0)
+			if (wop_q[i] < wop_q[r])
+				far = TRUE;
+		}
+	if (!k)
+		return 0;
+	if (far)
+	if (wop_c_ack < wop_seq[r] || wop_c_ack > a)
+		return -1;
+	if (wop_c_ack > a)
+		return 0;
+	k = far = 0;
+	for (i = 0; i < WOP_RING; i = i + 1)        // the last op that should have moved the cursor by then
+		if (wop_seq[i] > 0 && wop_seq[i] <= wop_c_ack && wop_q[i] > mq && wop_blind[i] != WOPB_REFUSED)
+		if (wop_op[i] == WOP_SAVE || WarpOp_Moves(wop_op[i]))
+		{
+			m = i;
+			mq = wop_q[i];
+		}
+	if (m < 0)
+		return 0;
+	for (i = 0; i < WOP_RING; i = i + 1)
+	{
+		if (wop_seq[i] <= 0 || wop_ok[i] || wop_q[i] > mq || wop_blind[i] == WOPB_REFUSED)
+			continue;
+		if (wop_op[i] < WOP_NEXT || wop_op[i] > WOP_LAST)
+			continue;
+		k = k + 1;
+		if (wop_op[i] == WOP_NEXT)
+			d = d + 1;
+		else if (wop_op[i] == WOP_PREV)
+			d = d - 1;
+		else
+			far = TRUE;
+	}
+	// Past the end of the list: a delete came between.
+	if (!k || wop_idx[m] < 1 || wop_idx[m] > wop_c_cnt || wop_idx[m] == wop_c_idx)
+		return 0;
+	d = wop_idx[m] - wop_c_idx - d;
+	if (far ? (k > 1) : (d != 0 && fabs(d) != wop_c_cnt))
+		return 0;
+	for (i = 0; i < WOP_RING; i = i + 1)
+		if (wop_seq[i] > 0 && wop_blind[i] != WOPB_REFUSED && !wop_ok[i] && wop_q[i] <= mq)
+		if (wop_op[i] >= WOP_NEXT && wop_op[i] <= WOP_LAST)
+			wop_gone[i] = TRUE;
+	return 1;
+};
+
+void(float a) WarpOp_Lost =
+{
+	local float i, m, h, r, mq, hq, rq, op, ack, any, save, blind, last, fit, n, k, quiet, alone;
+	local float dt, off;
+
+	wop_lost = wop_lostwait = FALSE;
+	if (!wop_seq || !predinput_held)
+		return;
+	n = getstatf(STAT_FS_WOPACK);
+	if (n != wop_acknum)
+	{
+		wop_acknum = n;
+		// Sent with this snapshot: nothing up to it is missing from it. After a gap it can be any of several read at once.
+		wop_ackat = (a > wop_seena + 4) ? max(wop_seena + 1, n) : a;
+	}
+	n = (a > wop_seena + 4);                // a gap
+	wop_seena = a;
+	if (n)
+		wop_fresh = 0;
+	ack = max(getstatf(STAT_FS_WOPACK), WarpOp_Ack());
+	m = h = r = -1;                         // the newest op to move the body, to hold it or let it go, and to move it for sure
+	mq = hq = rq = any = save = blind = last = k = 0;
+	for (i = 0; i < WOP_RING; i = i + 1)
+	{
+		wop_gone[i] = FALSE;
+		if (wop_seq[i] <= 0 || wop_seq[i] > a || wop_blind[i] == WOPB_REFUSED)
+			continue;
+		op = wop_op[i];
+		if (wop_seq[i] == ack || cltime - wop_qt[i] > 1.5 || cltime < wop_qt[i])
+			wop_ok[i] = TRUE;
+		if (WarpOp_Moves(op))
+		if (wop_q[i] > mq)
+		{
+			m = i;
+			mq = wop_q[i];
+		}
+		if (WarpOp_Moves(op) && wop_ok[i])
+		if (wop_q[i] > rq)
+		{
+			r = i;
+			rq = wop_q[i];
+		}
+		if (op >= WOP_RESET && op <= WOP_TOP && (op < WOP_NEXT || op > WOP_LAST))
+		if (wop_q[i] > hq)
+		{
+			h = i;
+			hq = wop_q[i];
+		}
+		if (wop_ok[i])
+			continue;
+		if (op == WOP_SAVE)
+			save = TRUE;
+		else if (op == WOP_RELEASE || WarpOp_Moves(op))
+		{
+			any = TRUE;
+			last = max(last, wop_seq[i]);
+			if (wop_blind[i])
+				blind = TRUE;
+		}
+	}
+	// A newer one that ran settles the older ones, but for a step: the cursor tells.
+	n = 0;
+	if (any)
+	{
+		n = WarpOp_LostSteps(r, a);
+		if (n < 0)
+		{
+			wop_lostwait = TRUE;
+			return;
+		}
+		any = FALSE;
+		for (i = 0; i < WOP_RING; i = i + 1)
+			if (wop_seq[i] > 0 && wop_seq[i] <= a && !wop_ok[i] && wop_blind[i] != WOPB_REFUSED)
+			if (wop_op[i] == WOP_RELEASE || WarpOp_Moves(wop_op[i]))
+			{
+				if (wop_op[i] != WOP_RELEASE && wop_q[i] < rq && !wop_gone[i])
+				{
+					wop_ok[i] = TRUE;
+					continue;
+				}
+				any = TRUE;
+				if (wop_op[i] != WOP_RELEASE)
+					k = k + 1;
+				if (wop_op[i] != WOP_RELEASE && !wop_gone[i])
+					n = 0;              // another is still open: together, below
+			}
+	}
+	if (n)
+	{
+		if (h >= 0)
+		if (wop_op[h] == WOP_RELEASE && !wop_ok[h] && wop_ackpmt == WOP_PM_NONE)
+		{
+			if (a < wop_seq[h] + WOP_LOSTWAIT)
+				return;
+			wop_gone[h] = TRUE;             // and its release
+		}
+		SaveLoc_Resync();
+		if (!WarpOp_Able() || getstatf(STAT_FS_SPEC) || rec_sl_sent != getstatf(STAT_FS_SLACK))
+			WarpOp_LostDone(a);
+		else
+			WarpOp_LostAgain(a);
+		return;
+	}
+	if (!any)
+	{
+		wop_ba = a;
+		wop_borg = wop_ackorg;
+		wop_bvel = wop_ackvel;
+		wop_bpmt = wop_ackpmt;
+		wop_fresh = 0;
+		return;
+	}
+	if (blind || getstatf(STAT_FS_SPEC))
+	{
+		WarpOp_LostDone(a);                 // where it should be is not known
+		return;
+	}
+	// As if none was pressed: on from the last settled snapshot. One op alone: far nearer to that than to where this
+	// client had the body with it.
+	dt = (a - wop_ba) * WarpOp_CmdTime();
+	off = vlen(wop_ackorg - wop_borg - wop_bvel * dt);
+	quiet = (!save && (wop_bpmt == WOP_PM_NONE) == (wop_ackpmt == WOP_PM_NONE) && dt >= 0 && dt < 0.5);
+	if (off > ((wop_bpmt == WOP_PM_NONE) ? 1 : 16 + (0.35 * vlen(wop_bvel) + 600 * dt) * dt))
+		quiet = FALSE;
+	i = a & (WOP_PMR - 1);
+	alone = FALSE;
+	if (quiet && k == 1 && m >= 0)
+	{
+		if (wop_pmr_seq[i] == a && wop_pmr_base[i] < wop_seq[m] && vlen(wop_ackorg - wop_pmr_org[i]) >= 32 + 3 * off)
+		if (a >= wop_seq[m] + WOP_LOSTWAIT)
+			wop_aloneseq = wop_seq[m];  // later snapshots have no replay with it to compare
+		alone = (wop_aloneseq == wop_seq[m]);
+	}
+	fit = TRUE;
+	if (m >= 0)
+	if (!wop_ok[m])
+		fit = (!alone && WarpOp_LostAt(m, a));
+	n = FALSE;                              // held against the newest load, release or reset
+	if (h >= 0)
+	if (!wop_ok[h])
+		n = ((wop_op[h] == WOP_LOAD) != (wop_ackpmt == WOP_PM_NONE));
+	if (fit && !n)
+	{
+		WarpOp_LostDone(a);
+		return;
+	}
+	wop_lost = TRUE;
+	if (!wop_fresh || last > wop_freshlast)
+	{
+		wop_fresh = clientcommandframe + 1;
+		wop_freshn = FALSE;
+		PE_Expect("a warp op's answer lost with its packets");
+	}
+	wop_freshlast = last;
+	if (a < last + WOP_LOSTWAIT)
+		return;
+	if (!WarpOp_Able())
+	{
+		WarpOp_LostDone(a);                 // a replay, a rewind: no command would carry it
+		return;
+	}
+	SaveLoc_Resync();
+	if (rec_sl_sent != getstatf(STAT_FS_SLACK))
+	{
+		if (a >= wop_fresh)
+			WarpOp_LostDone(a);         // a list command in flight: the cursor may move first
+		return;
+	}
+	if (fit)
+	{
+		wop_gone[h] = TRUE;
+		WarpOp_LostAgain(a);
+		return;
+	}
+	if (!alone)                             // several, or not sure: out of reach of every place they lead to
+		for (i = 0; i < WOP_RING; i = i + 1)
+			if (wop_seq[i] > 0 && wop_seq[i] <= a && !wop_ok[i] && WarpOp_Moves(wop_op[i]) && wop_blind[i] != WOPB_REFUSED)
+			if (vlen(wop_ackorg - wop_org[i]) < 32 + WarpOp_LostReach(i, a))
+				quiet = FALSE;
+	if (!quiet && ack > a)
+		return;                             // a newer op's answer came first: the cursor after it tells (above)
+	if (!quiet)
+	if (last + WOP_LOSTWAIT > wop_ackat)
+	{
+		if (a < wop_fresh)
+			return;
+		if (!wop_freshn)
+			for (i = 0; i < WOP_RING; i = i + 1)
+				if (wop_seq[i] > ack && wop_seq[i] <= a && !wop_ok[i] && wop_op[i] >= WOP_NEXT && wop_op[i] <= WOP_LAST)
+				{
+					wop_freshn = TRUE;
+					wop_fresh = clientcommandframe + 1;
+					return;
+				}
+	}
+	for (i = 0; i < WOP_RING; i = i + 1)
+		if (wop_seq[i] > 0 && wop_seq[i] <= a && !wop_ok[i] && wop_blind[i] != WOPB_REFUSED && (quiet || wop_seq[i] > ack))
+		if (wop_op[i] == WOP_SAVE || wop_op[i] == WOP_RELEASE || WarpOp_Moves(wop_op[i]))
+			wop_gone[i] = TRUE;
+	WarpOp_LostAgain(a);
+};
+
+// Before the replay's first command: what the server is without.
+void(float a) WarpOp_LostApply =
+{
+	local float i, f, q;
+	if (!wop_lost && !wop_again)
+		return;
+	wop_again = FALSE;
+	q = 0;
+	while (TRUE)
+	{
+		i = WarpOp_After(q);
+		if (i < 0)
+			return;
+		q = wop_q[i];
+		if (wop_try[i] && wop_seq[i] == -1)
+			wop_again = TRUE;
+		if ((wop_try[i] && wop_seq[i] == -1) || (wop_lost && wop_seq[i] > 0 && wop_seq[i] <= a && !wop_ok[i]))
+		if (!wop_blind[i])
+		if (wop_op[i] == WOP_RELEASE || WarpOp_Moves(wop_op[i]))
+		{
+			f = predinput_apply;
+			WarpOp_Apply(wop_op[i], i);
+			predinput_apply = predinput_apply | f;
+		}
+	}
+};
+
 void(float ack) PE_AckSnap;             // P1403, cl_prederr.qc
 void(float seq, float seconds, float offset) RL_PreMove;     // cl_rocket.qc
 float pe_pm_seq, pe_pm_off;             // P1403: the last replayed command and piece, for the chain start
@@ -2178,12 +2705,17 @@ void(float seat, float seq, float seconds, float offset) CSQC_PredictPlayerPreMo
 		{
 			PE_AckSnap(seq - 1);
 			wop_ackorg = predinput_origin;      // P1555: the acknowledged origin (WarpOp_DestMayFlip)
+			wop_ackvel = predinput_velocity;
+			wop_ackpmt = predinput_pmtype;
+			WarpOp_Lost(seq - 1);               // P3081
+			wop_lostcmd = seq;
 		}
 		else if (offset == 0)
 		{
 			h = (seq - 1) & (WOP_PMR - 1);      // P1899: this client's body after seq - 1
 			wop_pmr_seq[h] = seq - 1;
 			wop_pmr_org[h] = predinput_origin;
+			wop_pmr_base[h] = wop_lostcmd - 1;  // P3081: the snapshot this replay began from
 			wop_pmr_vel[h] = predinput_velocity;
 			wop_pmr_gnd[h] = predinput_onground;
 			wop_pmr_pmt[h] = predinput_pmtype;
@@ -2252,6 +2784,8 @@ void(float seat, float seq, float seconds, float offset) CSQC_PredictPlayerPreMo
 	if (offset == 0)
 	if (wop_seq)
 	{
+		if (seq == wop_lostcmd)
+			WarpOp_LostApply(seq - 1);          // P3081: before this command's own op
 		i = WarpOp_Lookup(seq);
 		if (i >= 0)
 			WarpOp_Apply(wop_op[i], i);

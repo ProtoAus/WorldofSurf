@@ -1,5 +1,10 @@
 # lextest.md — things waiting on a human
 
+## P3081: lost loads repair themselves (2 Jan)
+
+- On a lobby over Wi-Fi or a bad line: load, step through saves, let go and reset as usual for some minutes. After a short hang the load must still happen by itself, at the save you picked. Nothing may happen twice: one press of next save is one save further.
+- On a good connection nothing may feel different.
+
 ## P3079: your HUD layout is everyone's (2 Jan)
 
 - Your own HUD should look as before. On a new install, or after **reset all** in the HUD editor, it should look like yours.

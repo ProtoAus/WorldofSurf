@@ -21,6 +21,11 @@
 
 ## next
 
+### P3081 A load lost in a connection dropout repairs itself
+- When your connection dropped out for a moment, a load, a next or previous save, a reset or letting go of a save could get lost: you hung, or snapped back, until you pressed again. The game now notices and sends it again by itself.
+- A save held in place because letting go got lost lets go on its own, and a lost step no longer leaves you one save off.
+- A save pressed during a dropout can still be lost. The game tells you, as before.
+
 ## 0.2.27 2027-01-01
 
 ### P3080 Quick saves are instant at high ping
