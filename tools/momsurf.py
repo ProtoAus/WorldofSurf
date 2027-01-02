@@ -62,7 +62,9 @@ def profile_for(trial):
     return PROFILE.replace('src 26 ', 'src 1026 ') if trial else PROFILE
 
 
-def simulate(server, install, name, folder, cases, curated=True, trial=False, *, chain=False):
+def simulate(server, install, name, folder, cases, curated=True, trial=False, *, chain=False, paired=()):
+    if paired and (not chain or not set(paired).issubset(cases)):
+        raise ValueError('pairinput requires named chain cases')
     # Only the new results folder is a writable host mount. Neither the real
     # player config nor the live data directory is visible to the engine.
     cmd = ['bwrap', '--unshare-net', '--unshare-pid', '--die-with-parent', '--clearenv',
@@ -90,6 +92,8 @@ def simulate(server, install, name, folder, cases, curated=True, trial=False, *,
         cmd.extend(['+pm_stepsim', f'momstep/{key}.in.txt', f'momstep/{key}.out.txt'])
         if chain:
             cmd.append('chain')
+        if key in paired:
+            cmd.append('pairinput')
     with (folder / 'server.log').open('xb') as log:
         subprocess.run(cmd + ['+quit'], stdin=subprocess.DEVNULL, stdout=log,
                        stderr=subprocess.STDOUT, timeout=90, check=True)

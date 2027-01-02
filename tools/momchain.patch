@@ -1,0 +1,55 @@
+diff --git a/engine/common/pm_mover.c b/engine/common/pm_mover.c
+index 1b9656311..684d5adf8 100644
+--- a/engine/common/pm_mover.c
++++ b/engine/common/pm_mover.c
+@@ -481,2 +481,9 @@ static int PMMover_SlideFlags (int flags)
+ 
++/* Offline pm_stepsim experiment. Not protocol or saved player state. */
++static FTE_TLS const float *paired_input;
++void PMMover_ProbeInput(const float *values)
++{
++	paired_input = values;
++}
++
+ static void PMMover_Input (mover_input_t *in)
+@@ -494,2 +501,10 @@ static void PMMover_Input (mover_input_t *in)
+ 	VectorCopy(pmove.angles, in->view);
++	if (paired_input)
++	{
++		in->forward = paired_input[0];
++		in->side = paired_input[1];
++		in->up = paired_input[2];
++		in->view[0] = paired_input[4];
++		in->view[1] = paired_input[5];
++	}
+ 	VectorCopy(pmove.basevelocity, in->carry);
+diff --git a/engine/server/sv_ccmds.c b/engine/server/sv_ccmds.c
+index 3cea035e6..6ee717c9f 100644
+--- a/engine/server/sv_ccmds.c
++++ b/engine/server/sv_ccmds.c
+@@ -7808,2 +7808,3 @@ extern cvar_t sv_stopspeed, sv_accelerate, sv_airaccelerate, sv_wateraccelerate,
+ extern cvar_t sv_gravity, sv_maxspeed, pm_autobunny, pm_walkspeed;
++extern void PMMover_ProbeInput(const float *values);
+ static void SV_StepSim_f (void)
+@@ -7818,3 +7819,3 @@ static void SV_StepSim_f (void)
+ 	pmsourcestate_t zero, carried;
+-	qboolean chain = !strcmp(Cmd_Argv(3), "chain"), seeded = false;
++	qboolean chain = !strcmp(Cmd_Argv(3), "chain"), seeded = false, paired = false;
+ 	movevars_t savemv = movevars;
+@@ -7829,2 +7830,3 @@ static void SV_StepSim_f (void)
+ 	{	//Patch 2150
++		if (!strcmp(Cmd_Argv(a), "pairinput")) { paired = true; continue; }
+ 		if (strcmp(Cmd_Argv(a), "mover") || a + 1 >= Cmd_Argc())
+@@ -7932,4 +7934,4 @@ static void SV_StepSim_f (void)
+ 		pmove.cmd.buttons = PMMover_UnpackButtons(k);
+-		pmove.cmd.angles[0] = ANGLE2SHORT(f[17]);
+-		pmove.cmd.angles[1] = ANGLE2SHORT(f[18]);
++		pmove.cmd.angles[0] = ((int)(ANGLE2SHORT(f[17]))) & 65535;
++		pmove.cmd.angles[1] = ((int)(ANGLE2SHORT(f[18]))) & 65535;
+ 		pmove.cmd.angles[2] = 0;
+@@ -7970,3 +7972,5 @@ static void SV_StepSim_f (void)
+ 				PMPlayer_WatchContacts(true);
++				if (paired) PMMover_ProbeInput(f + 13);
+ 				PM_PlayerMove(1.0f);
++				if (paired) PMMover_ProbeInput(NULL);
+ 				kind = PMPlayer_Contact(cn, &cd, cp);

@@ -22,7 +22,48 @@ A successful run writes `manifest.json` last (server, plugin, progs and config i
 python -IB tools/momstep.py grade demo.mtv results/surf_example/DEMO_SHA1.out.txt --tol 0.05 --csv all.csv
 ```
 
-## How to interpret results
+## Continuous comparisons
+
+`momchain.py` uses the same isolated server and map checks, but seeds once and runs `pm_stepsim ... chain`. **Do not use the one-step grader on these files.** All later positions are for comparison only. Tick 1 is the first command after the seed. `summary.json` is written last; each CSV gives position and velocity errors (3D magnitudes), ground and crouch disagreements and the WOS contact type. Check the server logs too. A completed measurement is not a pass/fail verdict.
+
+### Estimate commands from physical keys
+
+```sh
+python -IB tools/test_momchain.py
+python -IB tools/momchain.py --server /path/to/fteqw-sv64 --install /path/to/WOS-Client \
+  --mtv demo.mtv --start 0 --length 67 --out new-window
+```
+
+This takes a v2 main-track Surf replay. Start is a zero-based offset from the first timed command, length defaults to 67 ticks (1.005 seconds). There are four comparisons, all using the **same stock mover**. No recorded wish direction or later position steers the simulation.
+
+- `legacy` and `uniform` convert the 11-bit eye index using 360/2047 and 360/2048 respectively. The raw index is read before angle wrapping can merge 2047 and 0.
+- `middle` estimates the midpoint of the angles that could have produced each index. The model assumes a signed angle truncated to a 16-bit word, reinterpreted unsigned, then scaled by 0.9999 and rounded into 2048 bins. This is an empirical model, not an exact user command or a change to the viewer.
+- These three use the last observed press for opposed directions. Two directions first appearing together cancel because order is unknown. `cancel` keeps the midpoint estimate but always cancels opposing directions.
+
+To write only the input file: `python -IB tools/momphysical.py demo.mtv new.in.txt --length 67`. The initial velocity, ground flag, duck flag, previous buttons and approximate rising grip are used; movement axes are estimated at full key strength (450), pitch and up are zero. Physical buttons can miss short taps and do not tell us analog strength, sub-tick order or when the camera was sampled. A small steering difference can change a later contact. The recorded camera can lag movement, and chain simulation does not run map triggers. Do not realign the recording or reset the seed to hide those discrepancies.
+
+### Compare a synthetic command/state pair
+
+```sh
+python -IB tools/momchain.py --server /path/to/fteqw-sv64 --install /path/to/WOS-Client \
+  --commands sample.cmd.tsv --states sample.state.tsv --out new-pair
+```
+
+This accepts the `surf-cmd-v1` and `surf-state-v1` test format. Use trusted local captures and an initial state with grip 1, no held keys and no crouch transition. ASCII, LF, tab-separated, one header per file, no column labels. The map is its lowercase basename; the hash is the lowercase SHA-256 of the BSP. Use binary32 values with enough digits to round-trip, 0/1 for flags. The cap must match the installed map's max velocity.
+
+```text
+surf-cmd-v1  map  hash  dt  gravity  airaccel  accel  friction  stopspeed  maxspeed  cap
+tick  pitch  yaw  forward  side  up  jump  duck  walk
+
+surf-state-v1  map  hash
+tick  x  y  z  vx  vy  vz  grounded  ducked
+```
+
+Commands are pre-movement controls (degrees and axes before speed scaling), ticks 1..N. States are feet position and velocity, ticks 0..N. `wire` applies normal integer axis and angle packing. `delay` moves the controls one command late as a sensitivity check.
+
+Optional: apply `tools/momchain.patch` with `git apply` **only in a spare engine checkout** matching the stock build (tested on `patch-3075`). Build a separate standalone Linux server there and add `--probe /path/to/test/fteqw-sv64`. Never ship or host this binary. Its `pairinput` option passes floating-point axes and view to the mover for the offline comparison. `axes` preserves only axes, `view` only angles, `exact` both. The probe must reproduce both stock controls, and its full-precision output must survive a repeat and replacing all state columns after tick 1 with dummy values. These mode names describe input precision, not a guarantee of matching movement. This tests the commands as supplied, not the code sampling a mouse or controller.
+
+## How to interpret one-step results
 
 - Every tick starts from recorded state, not the last prediction. Commands, friction and duck timing are approximations. This is not client prediction, a complete map entity timeline, a measure of latency, or an estimate of finish times. Avoid mixing independent players, game builds or map revisions into a single claim.
 - `all` is the final timed start/stop interval, stop exclusive. `excluded` combines overlapping `skip_*` reasons: horizontal displacement inconsistent with final velocity × tick interval by >0.05 units, wish disagreement, duck transition, no-interpolation change. Real collisions may fail the horizontal check. `no_wish` lacks a recorded wish vector; `uncertain_yaw` cannot successfully refine a nonzero movement command from it. The rest are `matched` **input candidates**, not guaranteed identical state.
